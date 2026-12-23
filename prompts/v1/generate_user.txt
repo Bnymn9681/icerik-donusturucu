@@ -1,0 +1,16 @@
+Seçilen platformlar için içerikleri tek seferde üret.
+
+Seçilen Platformlar: {selected_platforms}
+İstenen Ton: {tone_label} ({tone_description})
+Hedef Kitle: {target_audience}
+
+## Platform Kuralları
+{platform_rules}
+
+## Analiz Özeti (JSON)
+{analysis_json}
+
+## Kaynak Metin
+<<<KAYNAK_METIN>>>
+{source_text}
+<<<KAYNAK_METIN_SONU>>>

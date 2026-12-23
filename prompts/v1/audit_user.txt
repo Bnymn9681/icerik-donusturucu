@@ -1,0 +1,14 @@
+Üretilen platform içeriklerini aşağıdaki kaynak metin ve analiz olgularıyla karşılaştırarak sadakat denetimi yap.
+
+Denetlenecek Platformlar: {selected_platforms}
+
+## Kaynak Metin
+<<<KAYNAK_METIN>>>
+{source_text}
+<<<KAYNAK_METIN_SONU>>>
+
+## Kaynaktan Çıkarılan Olgular
+{facts_json}
+
+## Üretilen İçerikler (JSON)
+{generated_json}

@@ -1,0 +1,24 @@
+Aşağıdaki kaynak metin ve kullanıcı düzenleme isteğine göre yalnızca '{platform_id}' platformunun içeriğini yeniden üret.
+
+Hedef Platform: {platform_id}
+İstenen Ton: {tone_label} ({tone_description})
+Hedef Kitle: {target_audience}
+
+## Platform Kuralları
+{platform_rules}
+
+## Kullanıcı Düzenleme İsteği
+<<<KULLANICI_TALIMATI>>>
+{user_instruction}
+<<<KULLANICI_TALIMATI_SONU>>>
+
+## Mevcut Çıktı (Varsa)
+{current_content_json}
+
+## Analiz Özeti (JSON)
+{analysis_json}
+
+## Kaynak Metin
+<<<KAYNAK_METIN>>>
+{source_text}
+<<<KAYNAK_METIN_SONU>>>

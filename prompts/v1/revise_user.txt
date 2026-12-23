@@ -1,0 +1,19 @@
+Aşağıdaki denetim bulgularına göre üretilen içerikleri bir kez düzelt ve yalnızca tanımlanan JSON şemasında döndür.
+
+Seçilen Platformlar: {selected_platforms}
+İstenen Ton: {tone_label} ({tone_description})
+Hedef Kitle: {target_audience}
+
+## Platform Kuralları
+{platform_rules}
+
+## Sadakat Denetimi Bulguları (JSON)
+{audit_json}
+
+## Mevcut Üretilen İçerikler (JSON)
+{generated_json}
+
+## Kaynak Metin
+<<<KAYNAK_METIN>>>
+{source_text}
+<<<KAYNAK_METIN_SONU>>>

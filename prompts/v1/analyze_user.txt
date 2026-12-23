@@ -1,0 +1,8 @@
+Aşağıdaki kaynak metni analiz et ve istenen JSON şemasına göre yapılandırılmış analiz sonucunu döndür.
+
+İstenen Ton: {tone_label} ({tone_description})
+Hedef Kitle: {target_audience}
+
+<<<KAYNAK_METIN>>>
+{source_text}
+<<<KAYNAK_METIN_SONU>>>

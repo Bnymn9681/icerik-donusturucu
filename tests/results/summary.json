@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-12-23T11:28:43.726412+00:00",
+  "model": "gemini-3.5-flash-lite",
+  "thinking_level": "low",
+  "api_key_available": false,
+  "scenario_count": 8,
+  "runs_per_scenario": 2,
+  "v1": {
+    "status": "çalıştırılmadı",
+    "total_runs": 0
+  },
+  "v2": {
+    "status": "çalıştırılmadı",
+    "total_runs": 0
+  }
+}

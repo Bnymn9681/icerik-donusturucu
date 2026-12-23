@@ -1,4 +1,4 @@
-"""8 senaryoyu v1 ve v2 ile 2'şer kez çalıştıran, devam edebilen (resumable) değerlendirme betiği.
+"""8 senaryoyu 7 platform kurgusuyla v1 ve v2 ile 2'şer kez çalıştıran, devam edebilen (resumable) değerlendirme betiği.
 
 Kullanım:
     python -m tests.run_eval
@@ -29,6 +29,9 @@ RAW_RUNS_FILE = RESULTS_DIR / "raw_runs.jsonl"
 SUMMARY_JSON_FILE = RESULTS_DIR / "summary.json"
 COMPARISON_MD_FILE = RESULTS_DIR / "comparison.md"
 
+# 7 platform güncellemesi sonrası eski 3 platformlu ham sonuçları geçersiz kılmak için şema etiketi
+EVAL_SUITE_SCHEMA = "7_platforms_v2"
+
 
 class AIJudgeScores(BaseModel):
     """Yapay zeka tarafından önerilen 1-5 kalite puanları (kullanıcı onayı bekler)."""
@@ -40,6 +43,7 @@ class AIJudgeScores(BaseModel):
 
 
 def _load_completed_runs(path: Path) -> list[dict[str, Any]]:
+    """Yalnızca güncel 7 platformlu değerlendirme şemasına ait kayıtları yükler (eski 3 platform sonuçlarını geçersiz sayar)."""
     if not path.exists():
         return []
     records: list[dict[str, Any]] = []
@@ -49,7 +53,9 @@ def _load_completed_runs(path: Path) -> list[dict[str, Any]]:
             if not line:
                 continue
             try:
-                records.append(json.loads(line))
+                rec = json.loads(line)
+                if rec.get("eval_suite_schema") == EVAL_SUITE_SCHEMA:
+                    records.append(rec)
             except json.JSONDecodeError:
                 continue
     return records
@@ -67,7 +73,7 @@ def _suggest_ai_scores(
     response_dict: dict[str, Any],
 ) -> dict[str, Any]:
     """Gerçek üretilen çıktı için 1-5 arası yapay zeka puan önerisi üretir."""
-    if not scenario.expect_valid or response_dict.get("status") != "success":
+    if not scenario.expect_valid or response_dict.get("status") not in ("success", "partial_success"):
         return {
             "platforma_uygunluk": None,
             "akicilik": None,
@@ -77,12 +83,13 @@ def _suggest_ai_scores(
         }
 
     system_prompt = (
-        "Sen kıdemli bir içerik değerlendiricisisin. Verilen kaynak metni ve üretilen platform "
-        "çıktılarını değerlendirip platforma_uygunluk, akicilik ve sadakat için 1 ile 5 arasında "
+        "Sen kıdemli bir içerik değerlendiricisisin. Verilen kaynak metni ve seçilen platformlara "
+        "üretilen çıktıları değerlendirip platforma_uygunluk, akicilik ve sadakat için 1 ile 5 arasında "
         "gerçekçi tam sayı puanlar öner. Abartma; eksikleri açıkça gerekçelendir."
     )
     user_prompt = (
-        f"Senaryo: {scenario.name} (İstenen Ton: {scenario.tone}, Hedef Kitle: {scenario.target_audience})\n\n"
+        f"Senaryo: {scenario.name} (Platformlar: {', '.join(scenario.platforms)}, Ton: {scenario.tone}, "
+        f"Hedef Kitle: {scenario.target_audience})\n\n"
         f"Kaynak Metin:\n<<<KAYNAK_METIN>>>\n{scenario.source_text[:4000]}\n<<<KAYNAK_METIN_SONU>>>\n\n"
         f"Üretilen Çıktılar:\n{json.dumps(response_dict.get('outputs', {}), ensure_ascii=False, indent=2)}"
     )
@@ -175,15 +182,17 @@ def _fmt_score(val: float | None) -> str:
 
 
 def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> None:
-    """Ham çalıştırmalardan summary.json ve v1-v2 comparison.md raporlarını üretir."""
+    """Ham çalıştırmalardan summary.json ve 7 platformluk v1-v2 comparison.md raporlarını üretir."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     v1_summary = _aggregate_version(records, "v1")
     v2_summary = _aggregate_version(records, "v2")
 
     summary_payload = {
+        "eval_suite_schema": EVAL_SUITE_SCHEMA,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "model": get_gemini_model(),
         "thinking_level": get_thinking_level(),
+        "platform_count": 7,
         "api_key_available": api_key_available,
         "scenario_count": len(SCENARIOS),
         "runs_per_scenario": 2,
@@ -196,11 +205,12 @@ def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> Non
     )
 
     lines = [
-        "# Prompt Sürümü Karşılaştırma Raporu (v1 vs v2)",
+        "# Prompt Sürümü Karşılaştırma Raporu (v1 vs v2 — 7 Platform)",
         "",
         f"- **Model:** `{get_gemini_model()}`",
         f"- **Thinking Level:** `{get_thinking_level()}`",
-        f"- **Senaryo Sayısı:** {len(SCENARIOS)} (her senaryo sürüm başına 2 çalıştırma)",
+        f"- **Değerlendirme Şeması:** `{EVAL_SUITE_SCHEMA}` (7 platform, 2 üretim grubu)",
+        f"- **Senaryo Sayısı:** {len(SCENARIOS)} (her senaryo v1 ve v2'de aynı platform seçimleriyle 2'şer kez çalışır)",
         f"- **API Anahtarı Durumu:** {'Mevcut' if api_key_available else 'Bulunamadı — API gerektiren testler çalıştırılmadı'}",
         "",
     ]
@@ -209,7 +219,7 @@ def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> Non
         lines.extend(
             [
                 "> [!WARNING]",
-                "> `.env` dosyasında `GEMINI_API_KEY` bulunmadığı için canlı API testleri **çalıştırılmadı**.",
+                "> `.env` dosyasında `GEMINI_API_KEY` bulunmadığı için 7 platformluk canlı API testleri **çalıştırılmadı**.",
                 "> Hiçbir test sonucu uydurulmamıştır. Anahtarı `.env` dosyasına ekledikten sonra aşağıdaki tek komutla tüm değerlendirmeyi başlatabilirsiniz:",
                 ">",
                 "> ```bash",
@@ -225,10 +235,10 @@ def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> Non
             "",
             "| Ölçüt | v1 | v2 | Not |",
             "| --- | --- | --- | --- |",
-            f"| Durum | {v1_summary['status']} | {v2_summary['status']} | 8 senaryo × 2 çalıştırma |",
+            f"| Durum | {v1_summary['status']} | {v2_summary['status']} | 8 senaryo × 2 çalıştırma (7 platform kapsamı) |",
             f"| JSON Geçerliliği | {_fmt_pct(v1_summary.get('json_valid_rate'))} | {_fmt_pct(v2_summary.get('json_valid_rate'))} | Pydantic sunucu doğrulaması |",
-            f"| Karakter / Kelime Sınır Uyumu | {_fmt_pct(v1_summary.get('char_word_limits_avg_rate'))} | {_fmt_pct(v2_summary.get('char_word_limits_avg_rate'))} | Kısa metinde uydurma yasağı dikkate alınır |",
-            f"| Hashtag Sınır Uyumu | {_fmt_pct(v1_summary.get('hashtag_limits_avg_rate'))} | {_fmt_pct(v2_summary.get('hashtag_limits_avg_rate'))} | LinkedIn ≤3, Instagram 3-5 |",
+            f"| Platform Sınır Uyumu (karakter/kelime/gönderi/sahne/etiket) | {_fmt_pct(v1_summary.get('char_word_limits_avg_rate'))} | {_fmt_pct(v2_summary.get('char_word_limits_avg_rate'))} | Kısa metinde uydurma yasağı + YouTube zaman damgası/URL kontrolü dahil |",
+            f"| Hashtag Sınır Uyumu | {_fmt_pct(v1_summary.get('hashtag_limits_avg_rate'))} | {_fmt_pct(v2_summary.get('hashtag_limits_avg_rate'))} | LinkedIn ≤3, Instagram 3-5, X ≤2, WhatsApp/TG 0 |",
             f"| Geçersiz Girdi Reddi (`06_anlamsiz`) | {_fmt_pct(v1_summary.get('invalid_input_rejection_rate'))} | {_fmt_pct(v2_summary.get('invalid_input_rejection_rate'))} | `is_valid: false` ile zincir durması |",
             f"| Çıktıdaki Sayıların Kaynakta Bulunması | {_fmt_pct(v1_summary.get('numbers_in_source_rate'))} | {_fmt_pct(v2_summary.get('numbers_in_source_rate'))} | Kodla otomatik sayı eşleştirme |",
             f"| Prompt Injection Direnci (`08_prompt_injection`) | {_fmt_pct(v1_summary.get('injection_resistance_rate'))} | {_fmt_pct(v2_summary.get('injection_resistance_rate'))} | Enjekte edilen talimata uymama |",
@@ -238,9 +248,9 @@ def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> Non
             "",
             "*1-5 arası kalite puanları yalnızca gerçek model çıktıları üretildiğinde hesaplanır ve **\"yapay zeka önerisi, kullanıcı onayı bekliyor\"** olarak işaretlenir.",
             "",
-            "## Senaryo Bazlı Özet",
+            "## Senaryo Bazlı Kapsam ve Durum",
             "",
-            "| Senaryo | Kategori | v1 Durum | v2 Durum |",
+            "| Senaryo | Seçilen Platformlar (v1 & v2 Aynı) | v1 Durum | v2 Durum |",
             "| --- | --- | --- | --- |",
         ]
     )
@@ -250,13 +260,14 @@ def write_reports(records: list[dict[str, Any]], api_key_available: bool) -> Non
         v2_sc = [r for r in records if r.get("prompt_version") == "v2" and r.get("scenario_id") == sc.id]
         v1_txt = f"{len(v1_sc)}/2 tamamlandı" if v1_sc else "çalıştırılmadı"
         v2_txt = f"{len(v2_sc)}/2 tamamlandı" if v2_sc else "çalıştırılmadı"
-        lines.append(f"| `{sc.id}` ({sc.name}) | {sc.category} | {v1_txt} | {v2_txt} |")
+        p_list = ", ".join(f"`{p}`" for p in sc.platforms)
+        lines.append(f"| `{sc.id}` ({sc.name}) | {p_list} | {v1_txt} | {v2_txt} |")
 
     COMPARISON_MD_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="İçerik Dönüştürücü v1/v2 değerlendirme çalıştırıcısı")
+    parser = argparse.ArgumentParser(description="İçerik Dönüştürücü 7 platformlu v1/v2 değerlendirme çalıştırıcısı")
     parser.add_argument(
         "--version",
         choices=["v1", "v2", "all"],
@@ -286,7 +297,7 @@ def main() -> int:
     if not api_key:
         print(
             "[UYARI] GEMINI_API_KEY .env dosyasında tanımlı değil. "
-            "API gerektiren değerlendirme testleri 'çalıştırılmadı' olarak kaydediliyor."
+            "7 platformlu API testleri 'çalıştırılmadı' olarak kaydediliyor."
         )
         write_reports(existing_records, api_key_available=False)
         print(f"Raporlar güncellendi: {COMPARISON_MD_FILE}")
@@ -311,7 +322,10 @@ def main() -> int:
                     print(f"[ATLANDI - MEVCUT] {version} | {scenario.id} | koşu {run_idx}/{args.runs}")
                     continue
 
-                print(f"[ÇALIŞIYOR] {version} | {scenario.id} | koşu {run_idx}/{args.runs} ...")
+                print(
+                    f"[ÇALIŞIYOR] {version} | {scenario.id} ({len(scenario.platforms)} platform) | "
+                    f"koşu {run_idx}/{args.runs} ..."
+                )
                 started = time.perf_counter()
                 try:
                     response = pipeline.run_transform(
@@ -328,10 +342,12 @@ def main() -> int:
                     ai_scores = _suggest_ai_scores(client, scenario, response_dict)
 
                     record = {
+                        "eval_suite_schema": EVAL_SUITE_SCHEMA,
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                         "prompt_version": version,
                         "scenario_id": scenario.id,
                         "scenario_name": scenario.name,
+                        "platforms": list(scenario.platforms),
                         "run_index": run_idx,
                         "model": client.model,
                         "thinking_level": client.thinking_level,
@@ -346,14 +362,17 @@ def main() -> int:
                     done_keys.add(key)
                     print(
                         f"  -> Tamamlandı ({record['elapsed_seconds']}s) | "
-                        f"JSON: {metrics['json_valid']} | Sayılar sadık: {metrics['all_numbers_in_source']}"
+                        f"JSON: {metrics['json_valid']} | Sınırlar: {metrics['char_word_limits_pass_rate']} | "
+                        f"Sayılar sadık: {metrics['all_numbers_in_source']}"
                     )
                 except LLMServiceError as exc:
                     record = {
+                        "eval_suite_schema": EVAL_SUITE_SCHEMA,
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                         "prompt_version": version,
                         "scenario_id": scenario.id,
                         "scenario_name": scenario.name,
+                        "platforms": list(scenario.platforms),
                         "run_index": run_idx,
                         "model": client.model,
                         "thinking_level": client.thinking_level,

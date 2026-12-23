@@ -1,0 +1,5 @@
+### Örnek — E-posta Bülteni (`email`)
+- `subject`: "18 kamu çatısından 6,5 tonluk dayanışma"
+- `preview_text`: "Bursa'daki Çatı Bahçeleri Projesi ilk yıl sonuçlarını paylaştı."
+- `body`: "Merhaba,\n\nŞehirlerde kullanılmayan çatı alanları, doğru planlandığında yerel gıda dayanışmasının önemli bir parçasına dönüşebiliyor. Bursa'da 2025 yılında hayata geçirilen Çatı Bahçeleri Projesi, bunun güncel bir örneğini sunuyor.\n\nProje kapsamında 18 kamu binasının çatısında toplam 4.200 metrekarelik tarım alanı kuruldu. Yıl boyunca sürdürülen üretim sonucunda ilk yılda 6,5 ton sebze elde edildi. Üretilen sebzelerin tamamı mahalle mutfaklarına bağışlanarak doğrudan yerel topluluğa ulaştırıldı.\n\nBu uygulama, mevcut kamusal yapıların ek arazi ihtiyacı doğurmadan toplumsal fayda üretebileceğini gösteriyor. Konuya dair düşüncelerinizi ve kendi şehrinizdeki benzer uygulamaları bizimle paylaşabilirsiniz.\n\nİyi okumalar."
+- `cta`: "Bu e-postayı yanıtlayarak şehrinizdeki benzer kentsel tarım örneklerini bizimle paylaşın."

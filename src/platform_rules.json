@@ -5,6 +5,19 @@
     "allowed_extensions": [".txt", ".md"],
     "max_file_size_bytes": 524288
   },
+  "default_selected_platforms": ["linkedin", "instagram", "email"],
+  "generation_groups": {
+    "short_text": {
+      "id": "short_text",
+      "label": "Metin Gönderileri",
+      "platforms": ["linkedin", "instagram", "x_thread", "messaging"]
+    },
+    "long_structured": {
+      "id": "long_structured",
+      "label": "Uzun ve Yapılandırılmış İçerikler",
+      "platforms": ["email", "short_video", "youtube"]
+    }
+  },
   "tones": {
     "profesyonel": {
       "label": "Profesyonel",
@@ -20,13 +33,16 @@
     }
   },
   "shared_rules": {
-    "short_source_rule": "Kaynak metin kısaysa platformun alt karakter veya kelime sınırını tutturmak için kesinlikle yeni bilgi, örnek, istatistik veya iddia uydurma. Yalnızca kaynakta bulunan bilgilerle özlü ve eksiksiz bir çıktı üret.",
-    "faithfulness_rule": "Kaynak metinde açıkça yer almayan hiçbir sayı, tarih, isim, oran, kurum, özellik veya iddia ekleme."
+    "short_source_rule": "Kaynak metin kısaysa platformun alt karakter, kelime, gönderi veya sahne sınırını tutturmak için kesinlikle yeni bilgi, örnek, istatistik veya iddia uydurma. Yalnızca kaynakta bulunan bilgilerle daha kısa içerik, daha az gönderi veya daha az sahne üret.",
+    "faithfulness_rule": "Kaynak metinde açıkça yer almayan hiçbir sayı, tarih, isim, oran, kurum, zaman damgası, bağlantı, özellik veya iddia ekleme."
   },
   "platforms": {
     "linkedin": {
       "id": "linkedin",
+      "group": "short_text",
       "label": "LinkedIn Gönderisi",
+      "short_label": "LinkedIn",
+      "summary": "600-1.500 kar. · ≤3 hashtag",
       "min_chars": 600,
       "max_chars": 1500,
       "min_hashtags": 0,
@@ -36,12 +52,15 @@
         "İlk cümle merak uyandıran, dikkat çeken güçlü bir açılış (hook) olmalıdır.",
         "Okunabilirlik için kısa paragraflar (1-3 cümle) kullanılmalıdır.",
         "Gönderi sonunda okuru etkileşime davet eden bir soru veya net bir çağrı bulunmalıdır.",
-        "En fazla 3 adet ilgili hashtag kullanılmalıdır."
+        "En fazla 3 adet ilgili hashtag kullanılmalıdır (hashtagleri yalnızca hashtags dizisinde '#' ile ver)."
       ]
     },
     "instagram": {
       "id": "instagram",
+      "group": "short_text",
       "label": "Instagram Açıklaması",
+      "short_label": "Instagram",
+      "summary": "300-900 kar. · 3-5 hashtag",
       "min_chars": 300,
       "max_chars": 900,
       "min_hashtags": 3,
@@ -49,13 +68,55 @@
       "rules": [
         "Toplam uzunluk (hashtagler dahil) 300 ile 900 karakter arasında olmalıdır.",
         "Samimi, akıcı ve kolay okunan bir dil kullanılmalıdır.",
-        "Anlatımı destekleyen ölçülü miktarda (örneğin 2-5 adet) emoji kullanılmalıdır.",
-        "3 ile 5 arasında ilgili hashtag kullanılmalıdır."
+        "Anlatımı destekleyen ölçülü miktarda (örneğin 2-4 adet) emoji kullanılmalıdır.",
+        "3 ile 5 arasında ilgili hashtag kullanılmalıdır (hashtagleri yalnızca hashtags dizisinde '#' ile ver)."
+      ]
+    },
+    "x_thread": {
+      "id": "x_thread",
+      "group": "short_text",
+      "label": "X (Twitter) Zinciri",
+      "short_label": "X Zinciri",
+      "summary": "3-6 gönderi · ≤270 kar. · ≤2 hashtag",
+      "min_posts": 3,
+      "max_posts": 6,
+      "max_post_chars": 270,
+      "min_hashtags": 0,
+      "max_hashtags": 2,
+      "rules": [
+        "Zincir 3 ile 6 arasında gönderiden oluşmalıdır (kaynak kısaysa bilgi uydurmak yerine daha az gönderi üret).",
+        "Her bir gönderi en fazla 270 karakter olmalıdır (numaralandırma veya hashtag varsa dahil).",
+        "İlk gönderi dikkat çekici güçlü bir açılış yapmalıdır.",
+        "Son gönderi okuru etkileşime davet eden bir soru veya net bir çağrı içermelidir.",
+        "Zincirin tamamında en fazla 2 adet hashtag kullanılmalıdır."
+      ]
+    },
+    "messaging": {
+      "id": "messaging",
+      "group": "short_text",
+      "label": "WhatsApp / Telegram Duyurusu",
+      "short_label": "WhatsApp / TG",
+      "summary": "200-500 kar. · ≤3 emoji · 0 hashtag",
+      "min_chars": 200,
+      "max_chars": 500,
+      "max_emojis": 3,
+      "min_hashtags": 0,
+      "max_hashtags": 0,
+      "rules": [
+        "Toplam uzunluk 200 ile 500 karakter arasında olmalıdır.",
+        "En önemli bilgi ilk satırda/başta verilmelidir.",
+        "Mobilde hızlı okunması için kısa satırlar kullanılmalıdır.",
+        "En fazla 3 adet emoji kullanılmalıdır.",
+        "Kesinlikle hashtag (#) kullanılmamalıdır.",
+        "Metnin sonunda tek bir net eylem çağrısı bulunmalıdır."
       ]
     },
     "email": {
       "id": "email",
+      "group": "long_structured",
       "label": "E-posta Bülteni",
+      "short_label": "E-posta",
+      "summary": "≤60 kar. konu · 150-300 kelime",
       "max_subject_chars": 60,
       "max_preview_chars": 110,
       "min_words": 150,
@@ -66,6 +127,48 @@
         "Gelen kutusunda konu satırını tamamlayan kısa bir ön izleme metni (preview text) yer almalıdır.",
         "E-posta gövdesi 150 ile 300 kelime arasında olmalıdır.",
         "Metin yalnızca tek bir net eylem çağrısı (CTA) içermelidir."
+      ]
+    },
+    "short_video": {
+      "id": "short_video",
+      "group": "long_structured",
+      "label": "Kısa Video Senaryosu",
+      "short_label": "Kısa Video",
+      "summary": "30-45 sn · 70-110 kelime · 3-5 sahne",
+      "min_duration_sec": 30,
+      "max_duration_sec": 45,
+      "min_spoken_words": 70,
+      "max_spoken_words": 110,
+      "min_scenes": 3,
+      "max_scenes": 5,
+      "rules": [
+        "Video süresi 30 ile 45 saniye arasında planlanmalıdır (estimated_duration_seconds).",
+        "Toplam konuşma metni (giriş + tüm sahnelerin konuşma metinleri + kapanış çağrısı) 70 ile 110 kelime arasında olmalıdır.",
+        "İlk 3 saniyede izleyiciyi durduran dikkat çekici bir giriş (hook) yer almalıdır.",
+        "3 ile 5 arasında sahne bulunmalıdır (kaynak kısaysa bilgi uydurmak yerine daha az sahne üret).",
+        "Her sahnede ayrı ayrı konuşma metni (spoken_text), kısa ekran yazısı (on_screen_text) ve görsel önerisi (visual_suggestion) yer almalıdır.",
+        "Senaryo sonunda tek bir net kapanış çağrısı (cta) bulunmalıdır."
+      ]
+    },
+    "youtube": {
+      "id": "youtube",
+      "group": "long_structured",
+      "label": "YouTube",
+      "short_label": "YouTube",
+      "summary": "≤70 kar. başlık · 500-1.200 kar. · 5-10 etiket",
+      "max_title_chars": 70,
+      "min_description_chars": 500,
+      "max_description_chars": 1200,
+      "min_tags": 5,
+      "max_tags": 10,
+      "forbid_fabricated_timestamps": true,
+      "forbid_fabricated_urls": true,
+      "rules": [
+        "Video başlığı en fazla 70 karakter olmalıdır.",
+        "Video açıklaması 500 ile 1.200 karakter arasında olmalıdır.",
+        "Açıklamanın ilk iki cümlesi videonun konusunu net biçimde anlatmalıdır.",
+        "5 ile 10 arasında ilgili arama etiketi (tags, '#' işareti olmadan sade kelimeler/öbekler) verilmelidir.",
+        "Kaynak metinde geçmeyen hiçbir zaman damgası (ör. 00:00, 01:30) veya internet bağlantısı (URL) kesinlikle uydurulmamalıdır."
       ]
     }
   }

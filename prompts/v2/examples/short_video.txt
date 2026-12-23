@@ -1,0 +1,8 @@
+### Örnek — Kısa Video Senaryosu (`short_video`)
+- `estimated_duration_seconds`: 35
+- `hook`: "Kamu binalarının boş çatıları bir yılda 6,5 ton sebze üretebilir mi?"
+- `scenes`:
+  - Sahne 1: `spoken_text`: "Bursa'da 2025 yılında başlatılan Çatı Bahçeleri Projesi ile 18 kamu binasının çatısı tarım alanına dönüştürüldü.", `on_screen_text`: "18 kamu binası · 2025", `visual_suggestion`: "Bir kamu binasının çatısında kurulu sebze yataklarının geniş açılı görüntüsü."
+  - Sahne 2: `spoken_text`: "Kurulan toplam 4.200 metrekarelik alanda ilk yıl boyunca 6,5 ton taze sebze hasat edildi.", `on_screen_text`: "4.200 m² · 6,5 ton sebze", `visual_suggestion`: "Hasat edilen sebze kasalarına yakın plan geçiş ve ekranda sayıların belirmesi."
+  - Sahne 3: `spoken_text`: "Üstelik bu ürünlerin tamamı mahalle mutfaklarına bağışlanarak yerel dayanışmaya doğrudan katkı sağladı.", `on_screen_text`: "Tamamı mahalle mutfaklarına", `visual_suggestion`: "Sebze kasalarının mutfak tezgâhına taşındığı sıcak tonlu orta plan çekim."
+- `cta`: "Sizin şehrinizde de benzer bir çatı bahçesi görmek ister misiniz? Yorumlarda yazın."

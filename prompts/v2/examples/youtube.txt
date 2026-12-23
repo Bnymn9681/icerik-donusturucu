@@ -1,0 +1,4 @@
+### Örnek — YouTube (`youtube`)
+- `title`: "Bursa'da 18 Kamu Çatısında 6,5 Ton Sebze Nasıl Üretildi?"
+- `description`: "Bu videoda Bursa'da 2025 yılında başlatılan Çatı Bahçeleri Projesi'nin ilk yıl sonuçlarını inceliyoruz. Proje kapsamında 18 kamu binasının çatısına kurulan toplam 4.200 metrekarelik tarım alanının mahalle mutfaklarına sağladığı katkıyı ele alıyoruz.\n\nİlk yıl verilerine göre atıl durumdaki çatı alanlarında 6,5 ton sebze üretildi ve hasat edilen ürünlerin tamamı mahalle mutfaklarına bağışlandı. Videoda kentsel tarımın mevcut kamusal yapılar üzerinden nasıl uygulanabileceğini ve yerel dayanışma modelini değerlendiriyoruz.\n\nSizin şehrinizde benzer şekilde değerlendirilebilecek kamusal alanlar hangileri? Görüşlerinizi yorumlarda paylaşabilirsiniz."
+- `tags`: ["kentsel tarım", "Bursa çatı bahçeleri", "kamu binaları tarım", "mahalle mutfakları", "sürdürülebilir şehirler", "yerel dayanışma"]

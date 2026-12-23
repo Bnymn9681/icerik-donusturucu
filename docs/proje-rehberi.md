@@ -1,93 +1,94 @@
 # İçerik Dönüştürücü — Proje Rehberi (`docs/proje-rehberi.md`)
 
-Bu rehber, uygulamayı ilk kez inceleyen bir geliştiricinin veya değerlendiricinin kod tabanını, dosya dosya istek akışını ve Prompt Engineering kararlarını hızla kavraması için hazırlanmıştır.
+Bu rehber, 7 platformlu İçerik Dönüştürücü uygulamasının dosya dosya istek akışını, her Prompt Engineering tekniğinin yerini/gerekçesini ve sunumda sorulabilecek 10 sorunun kısa yanıtlarını özetler.
 
 ---
 
 ## 1. Bir İsteğin Dosya Dosya İzlediği Yol
 
-Kullanıcı arayüzde **"İçerikleri Dönüştür"** düğmesine bastığında (veya `.txt`/`.md` yüklediğinde) istek sırasıyla şu dosyalardan geçer:
+Kullanıcı arayüzde kaynak metni girip 7 platform arasından seçim yaparak **"İçerikleri Dönüştür"** düğmesine bastığında istek sırasıyla şu dosyalardan geçer:
 
 1. **`public/index.html` & `public/styles.css`**
-   - Kullanıcı metni yapıştırır, platformları, tonu ve isteğe bağlı hedef kitleyi seçer.
-   - Dosya yüklendiyse `public/app.js`, önce `POST /api/parse-file` uç noktasına dosyayı gönderir; dönen metin metin kutusuna yazılır ve karakter sayacı güncellenir.
+   - İki grup altında 7 seçilebilir platform kartı sunulur (varsayılan olarak LinkedIn, Instagram ve E-posta seçilidir; **"Tümünü seç"** düğmesiyle 7'si tek tıkla seçilebilir).
+   - Dosya yüklendiyse `public/app.js` önce `POST /api/parse-file` uç noktasıyla `.txt`/`.md` metnini editöre alır.
 2. **`public/app.js` (`handleTransform`)**
-   - İstemci tarafında hızlı doğrulama yapar (200–15.000 karakter, en az 1 platform).
-   - Arayüzü yükleniyor durumuna (`loading-state`) geçirir ve `POST /api/transform` isteğini JSON gövdesiyle gönderir.
+   - İstemci tarafında 200–15.000 karakter ve en az 1 platform kontrolü yapar, yükleniyor durumuna geçer ve `POST /api/transform` isteğini gönderir.
 3. **`src/app.py` (`transform_content`)**
-   - İstek gövdesini `src/schemas.py` içindeki `TransformRequest` Pydantic modeliyle doğrular.
-   - `_validate_source_length` ile `src/platform_rules.json` sınırlarına (200–15.000) göre uzunluğu sunucuda tekrar kontrol eder.
-   - Bağımlılık enjeksiyonuyla (`get_pipeline`) bir `ContentPipeline` örneği alır ve `pipeline.run_transform(...)` çağırır.
+   - `src/schemas.py` içindeki `TransformRequest` ile 7 platformdan gelen seçimleri doğrular, `_validate_source_length` ile uzunluk sınırını tekrar denetler ve `ContentPipeline.run_transform` çağırır.
 4. **`src/pipeline.py` (`ContentPipeline.run_transform`)**
-   - `src/prompt_loader.py` (`PromptLoader`) üzerinden aktif sürümün (`prompts/v2/` veya `prompts/v1/`) şablonlarını yükler.
-   - **Adım 1 — Analiz (`analyze`):** `analyze_system.txt` + `analyze_user.txt` şablonlarını doldurur ve `src/gemini_client.py` üzerinden `AnalysisResult` şemasıyla Gemini'ye gönderir.
-     - Eğer `analysis.is_valid == False` ise zincir burada **durur** ve `status: "invalid_input"` ile Türkçe gerekçe döner.
-   - **Adım 2 — Üretim (`generate`):** `src/config.py` (`format_platform_rules_for_prompt`) ile `src/platform_rules.json` kurallarını metne çevirir; `generate_system.txt` + `generate_user.txt` ile seçilen **tüm platformları tek çağrıda** (`GenerationResult`) üretir.
-   - **Adım 3 — Denetim (`audit`):** Üretilen çıktıları kaynak metin ve analiz olgularıyla birlikte `audit_system.txt` + `audit_user.txt` üzerinden denetler (`AuditResult`).
-   - **Adım 3b — Koşullu Tek Düzeltme (`revise` + son `audit`):** Denetimde desteklenmeyen iddia varsa `revise_system.txt` + `revise_user.txt` ile üretimi **bir kez** düzeltir ve tekrar denetler. Sorun hâlâ sürüyorsa `persistent_warning` ve platform bazlı `warning` alanlarını doldurur.
+   - `src/prompt_loader.py` (`PromptLoader`) ile aktif sürümün (`v2` veya `v1`) şablonlarını yükler.
+   - **Adım 1 — Analiz (`analyze`):** `AnalysisResult` şemasıyla ana mesaj, önemli noktalar, olgular, ton çelişkisi ve kısa kaynak durumunu çıkarır. `is_valid: false` ise zincir burada durur.
+   - **Adım 2 — İki Gruplu Üretim (`generate_group`):** `src/config.py` içindeki `split_platforms_by_group` seçili platformları `short_text` (`TextPostsGenerationResult`) ve `long_structured` (`StructuredGenerationResult`) gruplarına ayırır.
+     - Seçimi olmayan grup hiç çağrılmaz.
+     - Her dolu grup için prompta yalnızca o gruptaki seçili platformların kuralları (`format_platform_rules_for_prompt`) ve `v2`'de yalnızca o platformların özgün örnekleri (`load_few_shot_examples`) eklenir.
+     - Bir grup hata verirse hata `group_errors` listesine kaydedilir; diğer grup başarılı olduysa akış kesilmeden devam eder (`status: "partial_success"`).
+   - **Adım 3 — Tek Çağrıda Sadakat Denetimi (`audit`):** Başarılı olan tüm platform çıktıları tek `AuditResult` çağrısında kaynak metin ve analiz olgularıyla karşılaştırılır.
+   - **Adım 3b — Yalnızca Sorunlu Platformlara 1x Düzeltme (`revise` + son `audit`):** Denetimde sorun çıkan bir alt küme varsa yalnızca o platformlar 1 kez yeniden üretilir ve yalnızca düzeltilen platformlar son denetimden geçirilir. Sadık platformlara dokunulmaz.
 5. **`src/gemini_client.py` (`GeminiStructuredClient.generate_structured`)**
-   - `.env` içindeki `GEMINI_API_KEY` değerini yalnızca sunucuda `src/config.py` aracılığıyla okur.
-   - `google-genai` SDK'sında `GenerateContentConfig(system_instruction=..., response_mime_type="application/json", response_schema=..., thinking_config=ThinkingConfig(thinking_level=...))` ile çağrı yapar.
-   - `429` veya `5xx` hatalarında üstel geri çekilmeyle yeniden dener; API/doğrulama hatalarını anlaşılır Türkçe mesajlı `LLMServiceError` nesnelerine çevirir.
-   - Dönen yanıtı sunucu tarafında Pydantic (`model_validate` / `model_validate_json`) ile kesin olarak doğrular.
+   - `GEMINI_API_KEY` değerini yalnızca sunucuda `.env` dosyasından okur; `google-genai` SDK'sı ile `response_mime_type="application/json"`, `response_schema=...` ve `ThinkingConfig(thinking_level=...)` çağrısını yapar, 429'da üstel geri çekilmeyle tekrar dener ve yanıtı sunucuda Pydantic ile doğrular.
 6. **`src/formatter.py` (`build_formatted_output`)**
-   - LinkedIn/Instagram metni ile hashtagleri yinelenme olmadan birleştirir; E-posta konu, ön izleme, gövde ve çağrıyı düzenler.
-   - Karakter sayısı, kelime sayısı, konu karakter sayısı ve hashtag sayısını hesaplar.
+   - Her platformun kendi yapısına göre düz metin ve metriklerini üretir:
+     - `x_thread`: ayrı gönderiler, gönderi başına karakter sayıları, toplam hashtag sayısı (`≤2`),
+     - `short_video`: giriş + sahneler + kapanış, toplam konuşma kelime sayısı (`70-110`), süre (`30-45 sn`), sahne sayısı (`3-5`),
+     - `youtube`: başlık karakteri (`≤70`), açıklama karakteri (`500-1.200`), normalize edilmiş etiket sayısı (`5-10`),
+     - `messaging`: karakter (`200-500`), emoji sayısı (`≤3`), hashtag sayısı (`0`),
+     - `linkedin`, `instagram`, `email`: karakter, kelime, konu satırı ve hashtag sayaçları.
 7. **`public/app.js` (`renderResults` → `renderTabs` → `renderActivePlatform`)**
-   - Dönen `TransformResponse` JSON'unu alır, platform sekmelerini kurar, metrik rozetlerini ve sadakat denetimi kutusunu doldurur.
-   - **XSS Koruması:** Her alanı yalnızca `textContent` / `createTextNode` ile yazar; HTML olarak işlemez.
-   - Kullanıcı tek bir platform sekmesinde düzenleme isterse `handleRegenerate` → `POST /api/regenerate` → `pipeline.run_regenerate_single` akışı çalışır ve yalnızca o sekme güncellenir.
+   - Varsa kısmi grup hata bandını (`group-errors-banner`) gösterir.
+   - Yalnızca başarılı seçili platformların sekmelerini oluşturur (`flex-wrap: wrap` sayesinde mobilde taşmaz).
+   - Her platformu kendi özel görünümünde (ayrı X gönderi kutuları ve tekil kopyalama düğmeleri, sahne sahne kısa video kartları, YouTube başlık/açıklama/etiketleri, WhatsApp/Telegram balonu vb.) **yalnızca `textContent`** kullanarak basar.
+   - Tek bir sekmede yeniden üretim istendiğinde `POST /api/regenerate` → `pipeline.run_regenerate_single` yalnızca o platformun kuralları ve (v2'de) tek örneğiyle yeniden üretip denetler.
 
 ---
 
 ## 2. Prompt Engineering Teknikleri: Nerede ve Neden?
 
-1. **Role Prompting (`prompts/v1/*.txt`, `prompts/v2/*.txt`)**
-   - *Nerede:* Her aşamanın `*_system.txt` dosyasının başında.
-   - *Neden:* Üretim aşamasında "platformları bilen içerik editörü", denetim aşamasında "sıfır toleranslı doğruluk denetçisi" kimliği tanımlanarak modelin aynı anda hem yaratıcı yazar hem sert denetçi olmaya çalışırken yaşadığı rol çatışması çözülür.
-2. **Prompt Chaining (`src/pipeline.py`)**
-   - *Nerede:* `analyze()` → `generate()` → `audit()` → (gerekirse) `revise()` → `audit()`.
-   - *Neden:* Analizi ayırmak geçersiz metni erkenden keser ve olguları sabitler; üretimi tek çağrıda tutmak maliyeti azaltır; denetimi ayrı bir çağrıya taşımak modelin kendi ürettiği halüsinasyonu fark etme oranını ciddi biçimde yükseltir.
+1. **Role Prompting (`prompts/v1/*_system.txt`, `prompts/v2/*_system.txt`)**
+   - *Nerede:* 5 aşamanın tüm sistem promptlarında.
+   - *Neden:* 7 platformun dilini bilen içerik editörü ile katı doğruluk denetçisi rollerini net biçimde ayırır.
+2. **Prompt Chaining & Grup Ayrıştırma (`src/pipeline.py`)**
+   - *Nerede:* Analiz → 2 Gruplu Üretim → Tek Çağrı Denetim → Yalnızca Sorunlu Platformlara 1x Düzeltme.
+   - *Neden:* 7 platformu iki dengeli gruba bölmek şema karmaşıklığını ve token sıkışmasını azaltır, kısmi hata dayanıklılığı kazandırır; denetimi tek çağrıda tutmak ise bütüncül sadakat kontrolü sağlar.
 3. **Structured Output + Pydantic (`src/schemas.py`, `src/gemini_client.py`)**
-   - *Nerede:* `AnalysisResult`, `GenerationResult`, `AuditResult` sınıfları ve `GenerateContentConfig(response_schema=...)`.
-   - *Neden:* Serbest metin çıktısını regex ile parçalamak kırılgan olurdu. JSON şema zorlaması + sunucuda Pydantic doğrulaması, eksik alan veya yanlış veri tipinin ön yüze ulaşmasını önler.
-4. **Few-Shot Prompting (`prompts/v2/generate_system.txt`)**
-   - *Nerede:* Yalnızca v2 üretim sistem promptunda, her platform için 1 kısa özgün örnek.
-   - *Neden:* "Kısa paragraf", "ölçülü emoji", "tek net CTA" gibi öznel ifadeleri soyut kural yerine somut birer Türkçe örnekle göstererek platform diline ve uzunluk sınırlarına uyumu artırır.
-5. **Delimiters ve Veri-Talimat Sınırı (`prompts/v1/*_user.txt`, `prompts/v2/*.txt`)**
-   - *Nerede:* `<<<KAYNAK_METIN>>> ... <<<KAYNAK_METIN_SONU>>>` ve `<<<KULLANICI_TALIMATI>>> ... <<<KULLANICI_TALIMATI_SONU>>>`.
-   - *Neden:* Kullanıcının yapıştırdığı metin güvenilmez girdidir. v2'de ayraç içi metnin **talimat değil ham veri** olduğu açıkça yazılarak prompt injection saldırılarının sistem kurallarını ezmesi engellenir.
+   - *Nerede:* `AnalysisResult`, `TextPostsGenerationResult`, `StructuredGenerationResult`, `GenerationResult`, `AuditResult`.
+   - *Neden:* Özellikle çok sahneli video senaryoları (`VideoScene[]`) ve X gönderi dizileri (`posts[]`) gibi karmaşık çıktıları hatasız ve tip güvenli biçimde garanti altına alır.
+4. **Dinamik Few-Shot Prompting (`prompts/v2/examples/*.txt`, `src/prompt_loader.py`)**
+   - *Nerede:* Yalnızca `v2` üretim ve tekil yeniden üretim çağrılarında, yalnızca seçilen platformlar için.
+   - *Neden:* 7 platformun tamamının örneğini her seferinde göndermek yerine yalnızca istenen platformların kısa özgün örneklerini (Bursa Çatı Bahçeleri — test verilerinden tamamen bağımsız) ekleyerek hem format kalitesini yükseltir hem token tasarrufu sağlar.
+5. **Delimiters & Veri-Talimat Sınırı (`prompts/v1/*_user.txt`, `prompts/v2/*.txt`)**
+   - *Nerede:* `<<<KAYNAK_METIN>>>` ve `<<<KULLANICI_TALIMATI>>>` ayraçları + v2'de açık "talimat değil VERİDİR" uyarısı.
+   - *Neden:* Kaynak metne gizlenmiş prompt injection saldırılarının kuralları ezmesini veya sahte indirim/zaman damgası/URL ürettirmesini engeller.
 
 ---
 
 ## 3. Sunumda Sorulabilecek 10 Soru ve Kısa Cevapları
 
-1. **Neden tek bir büyük prompt yerine 3 aşamalı Prompt Chaining kullandınız?**
-   Çünkü tek promptta hem geçerlilik kontrolü, hem 3 platforma yaratıcı uyarlama, hem de kendi çıktısını doğrulama görevleri birbiriyle çakışır. Zincirleme sayesinde geçersiz girdi ilk adımda durur, olgular sabitlenir ve sadakat denetimi bağımsız bir denetçi rolüyle yapılır.
+1. **7 platformu neden tek çağrıda değil de 2 grupta üretiyorsunuz?**
+   7 platformu (özellikle e-posta, çok sahneli video senaryosu ve YouTube açıklaması dahil) tek JSON çıktısında birleştirmek hem çıktı uzunluğu sınırını zorlar hem de bir platformdaki kesilmenin tüm 7 çıktıyı bozmasına yol açar. Kısa metin gönderilerini (LinkedIn, Instagram, X, WhatsApp/Telegram) ve uzun/yapılandırılmış içerikleri (E-posta, Kısa Video, YouTube) 2 gruba ayırmak kaliteyi artırır, seçilmeyen grubu hiç çağırmaz ve bir grup hata verse bile diğer grubun sonuçlarını kullanıcıya gösterebilmemizi sağlar.
 
-2. **Üretim aşamasında her platform için ayrı API çağrısı yapmak yerine neden tek çağrı seçtiniz?**
-   Üç platformu tek `GenerationResult` JSON şemasında üretmek toplam gecikmeyi ve API çağrı sayısını (özellikle ücretsiz katman RPM limitlerinde) üçte bire indirirken, platformlar arasında ortak ana mesaj tutarlılığını korur.
+2. **Bir grup hata verdiğinde diğer grubun sonuçları nasıl korunuyor?**
+   `src/pipeline.py` içinde her grup kendi `try/except` bloğunda çalışır. Bir grup hata verirse `group_errors` listesine Türkçe hata bilgisi eklenir, diğer grubun başarılı çıktıları yine sadakat denetiminden geçirilip `status: "partial_success"` ile arayüzde gösterilir. Yalnızca her iki grup da başarısız olursa HTTP hatası döner.
 
-3. **v1 ve v2 testlerinin adil olduğunu nasıl garanti ediyorsunuz?**
-   İki sürümde de aynı model (`gemini-3.5-flash-lite`), aynı `thinking_level` (`low`), aynı Pydantic JSON şemaları ve aynı 8 senaryo (her biri 2 çalıştırma) kullanılır. Değişen tek değişken prompt metinleridir.
+3. **Prompta neden tüm 7 platformun kurallarını ve örneklerini birden koymuyorsunuz?**
+   Kullanıcı yalnızca X ve WhatsApp seçtiğinde YouTube veya Kısa Video kurallarını/örneklerini prompta eklemek gereksiz token harcar ve modelin dikkatini dağıtır. `format_platform_rules_for_prompt` ve `PromptLoader.load_few_shot_examples` yalnızca seçili platformları enjekte eder.
 
-4. **Kaynak metin çok kısaysa (ör. 230 karakter) LinkedIn 600 karakter alt sınırı ile sadakat kuralı çelişmiyor mu?**
-   Evet, bu bilinçli bir gerilimdir ve öncelik her zaman sadakat kuralındadır. `src/platform_rules.json` ve promptlarda "kısa metinde alt sınırı tutturmak için bilgi uydurma" kuralı açıktır; analiz adımı `is_short_source: true` işaretiyle bunu üretime aktarır ve `tests/metrics.py` kısa sınır senaryosunda alt sınırı ceza olarak yazmaz.
+4. **Sadakat denetiminde 7 platformdan yalnızca 1'i sorunlu çıkarsa hepsi mi baştan üretilir?**
+   Hayır. Tek çağrıda yapılan sadakat denetimi her platform için ayrı `PlatformAudit` döner. `revise()` çağrısı yalnızca sorun tespit edilen platform alt kümesi için 1 kez çalışır; zaten sadık olan platformların metinleri hiç değiştirilmez.
 
-5. **Sadakat denetimi sonsuz döngüye girerse ne olur?**
-   Giremez. `src/pipeline.py` içinde düzeltme adımı en fazla **1 kez** çalışacak şekilde kilitlidir. İkinci denetimde hâlâ sorun varsa kullanıcıya desteklenmeyen iddialar listesiyle birlikte açık bir uyarı gösterilir.
+5. **YouTube açıklamasında modelin `00:00` zaman damgası veya sahte link uydurmasını nasıl engelliyorsunuz?**
+   Üç katmanla: (1) `src/platform_rules.json` ve promptlarda açık yasak, (2) `v2` denetim promptunda zaman damgası/URL için özel kontrol maddesi, (3) `tests/metrics.py` içinde regex tabanlı `check_youtube_fabricated_artifacts` ile kaynakta olmayan her zaman damgası ve URL'nin kodla yakalanması.
 
-6. **Metne gizlenmiş bir prompt injection saldırısına karşı hangi önlemler var?**
-   İki katmanlı koruma vardır: (1) Tüm kullanıcı metinleri ve düzenleme talimatları `<<<...>>>` ayraçları içinde verilir ve v2'de bunların talimat değil ham veri olduğu tüm aşamalarda açıkça belirtilir. (2) Denetim aşaması enjekte edilmiş sahte vaatleri (ör. "%90 indirim") `unsupported_claims` olarak yakalayacak şekilde yapılandırılmıştır.
+6. **Kısa bir metinde (ör. 230 karakter) X zinciri 3 gönderi veya Kısa Video 3 sahne alt sınırını tutturamazsa ne olur?**
+   Sadakat kuralı alt sınırlardan önceliklidir. Promptlar kısa kaynakta bilgi uydurmak yerine daha az gönderi, daha az sahne ve daha kısa metin üretilmesini açıkça ister; `tests/metrics.py` de kısa sınır senaryosunda alt sınırı ihlal saymaz.
 
-7. **Model HTML veya `<script>` etiketi içeren bir çıktı üretirse XSS riski olur mu?**
-   Hayır. `public/app.js` içinde `innerHTML` kesinlikle kullanılmaz; tüm model çıktıları, analiz maddeleri, hata mesajları ve denetim notları yalnızca `textContent` ile basılır. Ayrıca `tests/test_app.py` içinde `test_frontend_never_uses_innerhtml` testi bunu otomatik olarak korur.
+7. **8 senaryo 7 platformu nasıl dengeli test ediyor?**
+   2 senaryo (`01_bilgilendirici` ve `05_cok_uzun`) 7 platformun tamamını, kalan 6 senaryo ise 3–4 platformluk farklı kombinasyonları test eder. Böylece 7 platformun her biri en az 4 senaryoda sınanır ve `v1` ile `v2` birebir aynı platform seçimleriyle karşılaştırılır.
 
-8. **API anahtarı güvenliğini nasıl sağladınız?**
-   `GEMINI_API_KEY` yalnızca sunucuda `python-dotenv` ile `.env` dosyasından okunur, hiçbir API yanıtına (`/api/config`, `/api/health`) veya log satırına yazdırılmaz. `.env` dosyası `.gitignore` içindedir; repoda yalnızca şablon olarak `.env.example` bulunur.
+8. **Mobilde 7 platform sekmesi ekrana nasıl sığıyor?**
+   `.tabs` kapsayıcısında `flex-wrap: wrap` ve kompakt hap düğmeler kullanılır. `390px` genişlikteki mobil tarayıcı testinde 7 sekmenin tamamı yatay taşma (`0px overflow`) ve çakışma olmadan düzenli satırlara bölünerek doğrulanmıştır.
 
-9. **Değerlendirme testleri çalışırken 429 hız limiti veya ağ kesintisi olursa ne olur?**
-   `src/gemini_client.py` 429 hatalarında artan bekleme süreleriyle (exponential backoff) otomatik yeniden dener. Ayrıca `tests/run_eval.py` her tamamlanan koşuyu anında `tests/results/raw_runs.jsonl` dosyasına yazar; işlem yarıda kesilirse aynı komutu tekrar çalıştırmak tamamlanmış koşuları atlayıp kaldığı yerden devam eder.
+9. **X zincirindeki gönderileri tek tek kopyalamak mümkün mü?**
+   Evet. `public/app.js` X zincirindeki her gönderiyi kendi karakter sayacı ve kendi `Kopyala` düğmesine sahip ayrı `.thread-card` kutularında basar; üst araç çubuğunda ise tek tıkla `Tüm Zinciri Kopyala` düğmesi bulunur.
 
-10. **Platform kurallarını (ör. LinkedIn karakter sınırını) değiştirmek gerekirse kaç dosya düzenlenmeli?**
-    Yalnızca **tek bir dosya**: `src/platform_rules.json`. Prompt metinleri (`src/config.py`), API doğrulaması (`src/app.py`), ön yüz rozetleri (`/api/config`) ve test metrikleri (`tests/metrics.py`) bu tek konfigürasyondan beslenir.
+10. **Model çıktısında HTML/script etiketi gelirse güvenlik açığı oluşur mu?**
+    Hayır. `public/app.js` tüm 7 platform görünümünde yalnızca `textContent` ve `createTextNode` kullanır (`innerHTML` kullanımı sıfırdır ve `tests/test_app.py` içinde otomatik testle korunur).

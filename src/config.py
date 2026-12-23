@@ -1,4 +1,4 @@
-"""Uygulama yapılandırması ve tek kaynaklı platform kuralları yükleyicisi."""
+"""Uygulama yapılandırması, tek kaynaklı platform kuralları ve grup yönlendirme yardımcıları."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ def load_platform_rules() -> dict[str, Any]:
 
 
 PLATFORM_CONFIG: dict[str, Any] = load_platform_rules()
+ALL_PLATFORM_IDS: tuple[str, ...] = tuple(PLATFORM_CONFIG["platforms"].keys())
 
 
 def get_gemini_api_key() -> str | None:
@@ -55,13 +56,25 @@ def get_default_prompt_version() -> str:
     return version if version in {"v1", "v2"} else "v2"
 
 
+def split_platforms_by_group(platforms: list[str]) -> dict[str, list[str]]:
+    """Seçilen platformları iki üretim grubuna (short_text, long_structured) ayırır."""
+    groups = PLATFORM_CONFIG["generation_groups"]
+    grouped: dict[str, list[str]] = {}
+    for group_id, group_cfg in groups.items():
+        allowed = set(group_cfg["platforms"])
+        selected_in_group = [p for p in platforms if p in allowed]
+        if selected_in_group:
+            grouped[group_id] = selected_in_group
+    return grouped
+
+
 def format_platform_rules_for_prompt(platforms: list[str]) -> str:
-    """Seçilen platformların kurallarını prompt içine eklenecek biçimde metne dönüştürür."""
+    """Yalnızca seçilen platformların kurallarını prompt içine eklenecek biçimde metne dönüştürür."""
     blocks: list[str] = []
     all_platforms = PLATFORM_CONFIG["platforms"]
     for p_id in platforms:
         p = all_platforms[p_id]
-        lines = [f"### {p['label']} ({p['id']})"]
+        lines = [f"### {p['label']} (`{p['id']}`)"]
         for rule in p["rules"]:
             lines.append(f"- {rule}")
         blocks.append("\n".join(lines))

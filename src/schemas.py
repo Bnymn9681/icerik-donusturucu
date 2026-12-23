@@ -1,4 +1,4 @@
-"""Structured Output (Gemini JSON şeması) ve API istek/yanıt Pydantic modelleri."""
+"""Structured Output (Gemini JSON şeması) ve 7 platformluk API istek/yanıt Pydantic modelleri."""
 
 from __future__ import annotations
 
@@ -6,7 +6,16 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-PlatformId = Literal["linkedin", "instagram", "email"]
+PlatformId = Literal[
+    "linkedin",
+    "instagram",
+    "x_thread",
+    "messaging",
+    "email",
+    "short_video",
+    "youtube",
+]
+GroupId = Literal["short_text", "long_structured"]
 ToneId = Literal["profesyonel", "samimi", "egitici"]
 FactCategory = Literal["sayi", "tarih", "isim", "iddia"]
 
@@ -55,12 +64,12 @@ class AnalysisResult(BaseModel):
     )
     is_short_source: bool = Field(
         default=False,
-        description="Kaynak metin bilgi yoğunluğu açısından kısaysa ve alt karakter/kelime sınırlarını uydurmadan tutturmak zorsa true.",
+        description="Kaynak metin bilgi yoğunluğu açısından kısaysa ve alt karakter/kelime/gönderi/sahne sınırlarını uydurmadan tutturmak zorsa true.",
     )
 
 
 # ---------------------------------------------------------------------------
-# 2. Üretim Aşaması Şeması (Gemini Structured Output)
+# 2. Üretim Aşaması Şemaları (7 Platform + 2 Grup Şeması)
 # ---------------------------------------------------------------------------
 
 
@@ -84,6 +93,19 @@ class InstagramContent(BaseModel):
     )
 
 
+class XThreadContent(BaseModel):
+    posts: list[str] = Field(
+        default_factory=list,
+        description="3 ile 6 arasında (kaynak kısaysa daha az olabilir), her biri en fazla 270 karakterlik X gönderisi. İlk gönderi dikkat çekici, son gönderi soru/çağrı içermeli; zincirin tamamında en fazla 2 hashtag kullanılabilir.",
+    )
+
+
+class MessagingContent(BaseModel):
+    text: str = Field(
+        description="WhatsApp/Telegram duyuru metni: 200-500 karakter, en önemli bilgi en başta, kısa satırlar, en fazla 3 emoji, kesinlikle hashtag yok, sonda tek bir net çağrı."
+    )
+
+
 class EmailContent(BaseModel):
     subject: str = Field(
         description="En fazla 60 karakterlik e-posta konu satırı."
@@ -99,8 +121,44 @@ class EmailContent(BaseModel):
     )
 
 
-class GenerationResult(BaseModel):
-    """Seçilen tüm platformların içeriğini tek çağrıda taşıyan şema (v1 ve v2'de aynı)."""
+class VideoScene(BaseModel):
+    scene_number: int = Field(description="1'den başlayan sahne numarası.")
+    spoken_text: str = Field(description="Bu sahnede seslendirilecek konuşma metni.")
+    on_screen_text: str = Field(description="Bu sahnede ekranda görünecek kısa yazı.")
+    visual_suggestion: str = Field(description="Bu sahne için çekim veya görsel önerisi.")
+
+
+class ShortVideoContent(BaseModel):
+    estimated_duration_seconds: int = Field(
+        description="Planlanan video süresi (30 ile 45 saniye arası; kaynak çok kısaysa daha kısa olabilir)."
+    )
+    hook: str = Field(
+        description="İlk 3 saniyede izleyiciyi durduran dikkat çekici giriş konuşması."
+    )
+    scenes: list[VideoScene] = Field(
+        default_factory=list,
+        description="3 ile 5 arasında (kaynak kısaysa daha az olabilir) yapılandırılmış video sahnesi.",
+    )
+    cta: str = Field(
+        description="Videonun sonunda yer alan tek bir net kapanış çağrısı."
+    )
+
+
+class YouTubeContent(BaseModel):
+    title: str = Field(
+        description="En fazla 70 karakterlik YouTube video başlığı."
+    )
+    description: str = Field(
+        description="500-1.200 karakterlik YouTube açıklaması; ilk iki cümle videonun konusunu net anlatır; kaynakta olmayan zaman damgası veya bağlantı içermez."
+    )
+    tags: list[str] = Field(
+        default_factory=list,
+        description="5 ile 10 arasında, '#' işareti olmadan ilgili YouTube arama etiketi.",
+    )
+
+
+class TextPostsGenerationResult(BaseModel):
+    """Grup 1 (Metin Gönderileri) tek çağrı şeması — v1 ve v2'de aynı."""
 
     linkedin: Optional[LinkedInContent] = Field(
         default=None,
@@ -110,10 +168,43 @@ class GenerationResult(BaseModel):
         default=None,
         description="Instagram seçildiyse doldurulur, seçilmediyse null.",
     )
+    x_thread: Optional[XThreadContent] = Field(
+        default=None,
+        description="X (Twitter) zinciri seçildiyse doldurulur, seçilmediyse null.",
+    )
+    messaging: Optional[MessagingContent] = Field(
+        default=None,
+        description="WhatsApp/Telegram duyurusu seçildiyse doldurulur, seçilmediyse null.",
+    )
+
+
+class StructuredGenerationResult(BaseModel):
+    """Grup 2 (Uzun/Yapılandırılmış İçerikler) tek çağrı şeması — v1 ve v2'de aynı."""
+
     email: Optional[EmailContent] = Field(
         default=None,
         description="E-posta seçildiyse doldurulur, seçilmediyse null.",
     )
+    short_video: Optional[ShortVideoContent] = Field(
+        default=None,
+        description="Kısa video senaryosu seçildiyse doldurulur, seçilmediyse null.",
+    )
+    youtube: Optional[YouTubeContent] = Field(
+        default=None,
+        description="YouTube seçildiyse doldurulur, seçilmediyse null.",
+    )
+
+
+class GenerationResult(BaseModel):
+    """Tüm 7 platformu birleştiren şema (düzeltme, tekil yeniden üretim ve birleştirilmiş durum için)."""
+
+    linkedin: Optional[LinkedInContent] = Field(default=None)
+    instagram: Optional[InstagramContent] = Field(default=None)
+    x_thread: Optional[XThreadContent] = Field(default=None)
+    messaging: Optional[MessagingContent] = Field(default=None)
+    email: Optional[EmailContent] = Field(default=None)
+    short_video: Optional[ShortVideoContent] = Field(default=None)
+    youtube: Optional[YouTubeContent] = Field(default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +233,7 @@ class AuditResult(BaseModel):
     )
     platform_audits: list[PlatformAudit] = Field(
         default_factory=list,
-        description="Her seçili platform için ayrı sadakat denetimi sonucu.",
+        description="Her denetlenen platform için ayrı sadakat denetimi sonucu.",
     )
 
 
@@ -192,16 +283,35 @@ class RegenerateRequest(BaseModel):
     prompt_version: Optional[Literal["v1", "v2"]] = Field(default=None)
 
 
+class GroupError(BaseModel):
+    group_id: GroupId
+    group_label: str
+    platforms: list[PlatformId]
+    error_code: str
+    message: str
+
+
 class PlatformOutputMetrics(BaseModel):
     char_count: int
     word_count: int
     hashtag_count: int = 0
+    emoji_count: Optional[int] = None
     subject_char_count: Optional[int] = None
+    post_count: Optional[int] = None
+    max_post_char_count: Optional[int] = None
+    post_char_counts: Optional[list[int]] = None
+    duration_seconds: Optional[int] = None
+    spoken_word_count: Optional[int] = None
+    scene_count: Optional[int] = None
+    title_char_count: Optional[int] = None
+    description_char_count: Optional[int] = None
+    tag_count: Optional[int] = None
 
 
 class PlatformOutputPayload(BaseModel):
     platform: PlatformId
     label: str
+    group: GroupId
     content: dict
     formatted_text: str
     metrics: PlatformOutputMetrics
@@ -211,14 +321,16 @@ class PlatformOutputPayload(BaseModel):
 
 
 class TransformResponse(BaseModel):
-    status: Literal["success", "invalid_input"]
+    status: Literal["success", "partial_success", "invalid_input"]
     prompt_version: str
     model: str
     thinking_level: str
     invalid_reason: Optional[str] = None
     analysis: AnalysisResult
     outputs: dict[str, PlatformOutputPayload] = Field(default_factory=dict)
+    group_errors: list[GroupError] = Field(default_factory=list)
     was_revised: bool = False
+    revised_platforms: list[PlatformId] = Field(default_factory=list)
     persistent_warning: Optional[str] = None
 
 

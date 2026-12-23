@@ -1,0 +1,6 @@
+### Örnek — X (Twitter) Zinciri (`x_thread`)
+- `posts`:
+  1. "Bursa'da 18 kamu binasının boş çatısı, tek bir yılda 6,5 ton sebze üreten mahalle bahçelerine dönüştü. Nasıl mı? 🧵"
+  2. "2025 yılında başlatılan Çatı Bahçeleri Projesi kapsamında bu 18 binanın çatısına toplam 4.200 metrekarelik tarım alanı kuruldu."
+  3. "Üretilen 6,5 ton sebzenin tamamı satışa çıkarılmak yerine doğrudan mahalle mutfaklarına bağışlandı."
+  4. "Atıl kamusal alanlar doğru planlandığında yerel gıda dayanışmasının parçası olabiliyor. Sizin şehrinizde değerlendirilebilecek benzer alanlar nereler? #KentselTarım #Bursa"

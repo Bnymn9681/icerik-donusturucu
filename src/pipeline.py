@@ -1,8 +1,9 @@
-"""Prompt Chaining yürütücüsü: Analiz -> Üretim -> Denetim (+ en fazla 1 düzeltme)."""
+"""7 platformlu Prompt Chaining yürütücüsü: Analiz -> 2 Gruplu Üretim -> Tek Çağrı Denetim (+ Sorunlu Platformlara 1x Düzeltme)."""
 
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Protocol, TypeVar
 
@@ -12,22 +13,35 @@ from src.config import (
     PLATFORM_CONFIG,
     format_platform_rules_for_prompt,
     get_default_prompt_version,
+    split_platforms_by_group,
 )
-from src.formatter import build_formatted_output, get_platform_label
+from src.formatter import build_formatted_output, get_platform_group, get_platform_label
+from src.gemini_client import LLMServiceError
 from src.prompt_loader import PromptLoader
 from src.schemas import (
     AnalysisResult,
     AuditResult,
     GenerationResult,
+    GroupError,
+    GroupId,
     PlatformAudit,
     PlatformId,
     PlatformOutputPayload,
     RegenerateResponse,
+    StructuredGenerationResult,
+    TextPostsGenerationResult,
     ToneId,
     TransformResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T", bound=BaseModel)
+
+GROUP_SCHEMA_MAP: dict[GroupId, type[TextPostsGenerationResult] | type[StructuredGenerationResult]] = {
+    "short_text": TextPostsGenerationResult,
+    "long_structured": StructuredGenerationResult,
+}
 
 
 class StructuredLLMProtocol(Protocol):
@@ -45,7 +59,7 @@ class StructuredLLMProtocol(Protocol):
 
 
 class ContentPipeline:
-    """3 aşamalı İçerik Dönüştürücü prompt zincirini yönetir."""
+    """7 platformlu, iki gruplu İçerik Dönüştürücü prompt zincirini yönetir."""
 
     def __init__(
         self,
@@ -92,17 +106,20 @@ class ContentPipeline:
         )
         return result
 
-    def generate(
+    def generate_group(
         self,
         *,
+        group_id: GroupId,
         source_text: str,
         analysis: AnalysisResult,
         platforms: list[PlatformId],
         tone: ToneId,
         target_audience: str | None,
         loader: PromptLoader,
-    ) -> GenerationResult:
+    ) -> TextPostsGenerationResult | StructuredGenerationResult:
+        """Verilen grup (short_text veya long_structured) için yalnızca seçili platform kuralları ve örnekleriyle tek çağrı yapar."""
         tone_label, tone_desc = self._tone_info(tone)
+        response_schema = GROUP_SCHEMA_MAP[group_id]
         pair = loader.load(
             "generate",
             selected_platforms=", ".join(platforms),
@@ -110,13 +127,14 @@ class ContentPipeline:
             tone_description=tone_desc,
             target_audience=self._audience_text(target_audience),
             platform_rules=format_platform_rules_for_prompt(platforms),
+            few_shot_examples=loader.load_few_shot_examples(platforms),
             analysis_json=analysis.model_dump_json(indent=2),
             source_text=source_text,
         )
         result, _ = self.llm.generate_structured(
             system_instruction=pair.system,
             user_prompt=pair.user,
-            response_model=GenerationResult,
+            response_model=response_schema,
             temperature=0.4,
         )
         return result
@@ -130,6 +148,7 @@ class ContentPipeline:
         platforms: list[PlatformId],
         loader: PromptLoader,
     ) -> AuditResult:
+        """Tüm üretilen çıktıları tek çağrıda kaynak metinle karşılaştırır."""
         selected_payload = {
             p: getattr(generated, p).model_dump()
             for p in platforms
@@ -161,25 +180,32 @@ class ContentPipeline:
         source_text: str,
         generated: GenerationResult,
         audit_result: AuditResult,
-        platforms: list[PlatformId],
+        problematic_platforms: list[PlatformId],
         tone: ToneId,
         target_audience: str | None,
         loader: PromptLoader,
     ) -> GenerationResult:
+        """Yalnızca denetimde sorun bulunan platformları tek çağrıda bir kez düzeltir."""
         tone_label, tone_desc = self._tone_info(tone)
         selected_payload = {
             p: getattr(generated, p).model_dump()
-            for p in platforms
+            for p in problematic_platforms
             if getattr(generated, p) is not None
         }
+        filtered_audits = AuditResult(
+            is_faithful=False,
+            platform_audits=[
+                a for a in audit_result.platform_audits if a.platform in problematic_platforms
+            ],
+        )
         pair = loader.load(
             "revise",
-            selected_platforms=", ".join(platforms),
+            selected_platforms=", ".join(problematic_platforms),
             tone_label=tone_label,
             tone_description=tone_desc,
             target_audience=self._audience_text(target_audience),
-            platform_rules=format_platform_rules_for_prompt(platforms),
-            audit_json=audit_result.model_dump_json(indent=2),
+            platform_rules=format_platform_rules_for_prompt(problematic_platforms),
+            audit_json=filtered_audits.model_dump_json(indent=2),
             generated_json=json.dumps(selected_payload, ensure_ascii=False, indent=2),
             source_text=source_text,
         )
@@ -192,17 +218,10 @@ class ContentPipeline:
         return result
 
     @staticmethod
-    def _audit_has_issues(audit_result: AuditResult, platforms: list[PlatformId]) -> bool:
-        if not audit_result.is_faithful:
-            return True
-        for item in audit_result.platform_audits:
-            if item.platform in platforms and (not item.is_faithful or len(item.unsupported_claims) > 0):
-                return True
-        return False
-
-    @staticmethod
-    def _audit_map(audit_result: AuditResult, platforms: list[PlatformId]) -> dict[str, PlatformAudit]:
-        mapped = {item.platform: item for item in audit_result.platform_audits}
+    def _audit_map(audit_result: AuditResult, platforms: list[PlatformId]) -> dict[PlatformId, PlatformAudit]:
+        mapped: dict[PlatformId, PlatformAudit] = {
+            item.platform: item for item in audit_result.platform_audits if item.platform in platforms
+        }
         for p in platforms:
             if p not in mapped:
                 mapped[p] = PlatformAudit(
@@ -213,15 +232,30 @@ class ContentPipeline:
                 )
         return mapped
 
+    @staticmethod
+    def _find_problematic_platforms(
+        audit_by_platform: dict[PlatformId, PlatformAudit],
+        platforms: list[PlatformId],
+        overall_faithful: bool,
+    ) -> list[PlatformId]:
+        problematic: list[PlatformId] = []
+        for p in platforms:
+            item = audit_by_platform[p]
+            if not item.is_faithful or len(item.unsupported_claims) > 0:
+                problematic.append(p)
+        # Üst seviye is_faithful=False dönüp platform listesinde detay işaretlemediyse tümünü sorunlu say
+        if not problematic and not overall_faithful:
+            return list(platforms)
+        return problematic
+
     def _assemble_platform_payloads(
         self,
         *,
         generated: GenerationResult,
-        audit_result: AuditResult,
+        audit_by_platform: dict[PlatformId, PlatformAudit],
         platforms: list[PlatformId],
-        was_revised: bool,
+        revised_platforms: set[PlatformId],
     ) -> tuple[dict[str, PlatformOutputPayload], str | None]:
-        audit_by_platform = self._audit_map(audit_result, platforms)
         outputs: dict[str, PlatformOutputPayload] = {}
         warning_platforms: list[str] = []
 
@@ -231,6 +265,7 @@ class ContentPipeline:
                 continue
             content_dict, formatted_text, metrics = build_formatted_output(p, content_obj)
             p_audit = audit_by_platform[p]
+            was_p_revised = p in revised_platforms
 
             p_warning: str | None = None
             if not p_audit.is_faithful or p_audit.unsupported_claims:
@@ -243,11 +278,12 @@ class ContentPipeline:
             outputs[p] = PlatformOutputPayload(
                 platform=p,
                 label=get_platform_label(p),
+                group=get_platform_group(p),
                 content=content_dict,
                 formatted_text=formatted_text,
                 metrics=metrics,
                 audit=p_audit,
-                was_revised=was_revised,
+                was_revised=was_p_revised,
                 warning=p_warning,
             )
 
@@ -270,7 +306,7 @@ class ContentPipeline:
         target_audience: str | None = None,
         prompt_version: str | None = None,
     ) -> TransformResponse:
-        """Tam zinciri çalıştırır: Analiz -> Üretim -> Denetim -> (Gerekirse 1x Düzeltme + Tekrar Denetim)."""
+        """Tam zinciri yürütür: Analiz -> 2 Gruplu Üretim (kısmi hata toleranslı) -> Tek Denetim -> Sorunlu Platformlarda 1x Düzeltme."""
         version = prompt_version or get_default_prompt_version()
         loader = PromptLoader(version=version)
 
@@ -294,77 +330,150 @@ class ContentPipeline:
                 invalid_reason=reason,
                 analysis=analysis,
                 outputs={},
+                group_errors=[],
                 was_revised=False,
+                revised_platforms=[],
                 persistent_warning=None,
             )
 
-        # 2. Aşama: Tek çağrıda seçilen tüm platformların üretimi
-        self._pause()
-        generated = self.generate(
-            source_text=source_text,
-            analysis=analysis,
-            platforms=platforms,
-            tone=tone,
-            target_audience=target_audience,
-            loader=loader,
-        )
+        # 2. Aşama: İki gruba bölerek yalnızca seçimi olan grupları çağır
+        grouped = split_platforms_by_group(list(platforms))
+        merged_generated = GenerationResult()
+        succeeded_platforms: list[PlatformId] = []
+        group_errors: list[GroupError] = []
+        first_llm_error: LLMServiceError | None = None
 
-        # 3. Aşama: Sadakat denetimi
-        self._pause()
-        audit_result = self.audit(
-            source_text=source_text,
-            analysis=analysis,
-            generated=generated,
-            platforms=platforms,
-            loader=loader,
-        )
+        for group_id_raw, group_platforms_raw in grouped.items():
+            group_id: GroupId = group_id_raw  # type: ignore[assignment]
+            group_platforms: list[PlatformId] = group_platforms_raw  # type: ignore[assignment]
+            group_label = PLATFORM_CONFIG["generation_groups"][group_id]["label"]
 
-        was_revised = False
-        if self._audit_has_issues(audit_result, platforms):
-            # Sorun varsa üretim tam olarak BİR kez düzeltilir
             self._pause()
-            revised = self.revise(
+            try:
+                group_result = self.generate_group(
+                    group_id=group_id,
+                    source_text=source_text,
+                    analysis=analysis,
+                    platforms=group_platforms,
+                    tone=tone,
+                    target_audience=target_audience,
+                    loader=loader,
+                )
+                for p in group_platforms:
+                    val = getattr(group_result, p, None)
+                    if val is not None:
+                        setattr(merged_generated, p, val)
+                        succeeded_platforms.append(p)
+            except LLMServiceError as exc:
+                logger.warning("'%s' üretim grubu başarısız oldu: %s", group_id, exc.error_code)
+                if first_llm_error is None:
+                    first_llm_error = exc
+                group_errors.append(
+                    GroupError(
+                        group_id=group_id,
+                        group_label=group_label,
+                        platforms=group_platforms,
+                        error_code=exc.error_code,
+                        message=exc.user_message,
+                    )
+                )
+            except Exception as exc:
+                logger.exception("'%s' üretim grubunda beklenmeyen hata.", group_id)
+                wrapped = LLMServiceError(
+                    user_message=f"{group_label} grubu üretilirken beklenmeyen bir hata oluştu.",
+                    status_code=502,
+                    error_code="group_generation_error",
+                )
+                if first_llm_error is None:
+                    first_llm_error = wrapped
+                group_errors.append(
+                    GroupError(
+                        group_id=group_id,
+                        group_label=group_label,
+                        platforms=group_platforms,
+                        error_code=wrapped.error_code,
+                        message=wrapped.user_message,
+                    )
+                )
+
+        # Hiçbir gruptan çıktı alınamadıysa ilk hatayı yükselt
+        if not succeeded_platforms:
+            if first_llm_error is not None:
+                raise first_llm_error
+            raise LLMServiceError(
+                user_message="Model seçilen platformlar için içerik üretmedi. Lütfen tekrar deneyin.",
+                status_code=502,
+                error_code="empty_generation",
+            )
+
+        # Kullanıcının seçtiği sırayı koru
+        ordered_succeeded: list[PlatformId] = [p for p in platforms if p in succeeded_platforms]
+
+        # 3. Aşama: Tüm başarılı çıktılar için TEK çağrıda sadakat denetimi
+        self._pause()
+        initial_audit = self.audit(
+            source_text=source_text,
+            analysis=analysis,
+            generated=merged_generated,
+            platforms=ordered_succeeded,
+            loader=loader,
+        )
+        audit_by_platform = self._audit_map(initial_audit, ordered_succeeded)
+        problematic = self._find_problematic_platforms(
+            audit_by_platform,
+            ordered_succeeded,
+            initial_audit.is_faithful,
+        )
+
+        revised_set: set[PlatformId] = set()
+        if problematic:
+            # Sorun varsa YALNIZCA sorunlu platformları 1 kez yeniden üret
+            self._pause()
+            revised_result = self.revise(
                 source_text=source_text,
-                generated=generated,
-                audit_result=audit_result,
-                platforms=platforms,
+                generated=merged_generated,
+                audit_result=initial_audit,
+                problematic_platforms=problematic,
                 tone=tone,
                 target_audience=target_audience,
                 loader=loader,
             )
-            # Yalnızca dolu dönen alanları güncelle (boş dönen olursa önceki metni koru)
-            for p in platforms:
-                if getattr(revised, p) is None and getattr(generated, p) is not None:
-                    setattr(revised, p, getattr(generated, p))
-            generated = revised
-            was_revised = True
+            for p in problematic:
+                revised_val = getattr(revised_result, p, None)
+                if revised_val is not None:
+                    setattr(merged_generated, p, revised_val)
+            revised_set.update(problematic)
 
-            # Düzeltme sonrası son sadakat kontrolü
+            # Düzeltilen sorunlu platformları tek çağrıda son kez denetle
             self._pause()
-            audit_result = self.audit(
+            followup_audit = self.audit(
                 source_text=source_text,
                 analysis=analysis,
-                generated=generated,
-                platforms=platforms,
+                generated=merged_generated,
+                platforms=problematic,
                 loader=loader,
             )
+            updated_map = self._audit_map(followup_audit, problematic)
+            audit_by_platform.update(updated_map)
 
         outputs, persistent_warning = self._assemble_platform_payloads(
-            generated=generated,
-            audit_result=audit_result,
-            platforms=platforms,
-            was_revised=was_revised,
+            generated=merged_generated,
+            audit_by_platform=audit_by_platform,
+            platforms=ordered_succeeded,
+            revised_platforms=revised_set,
         )
 
         return TransformResponse(
-            status="success",
+            status="partial_success" if group_errors else "success",
             prompt_version=version,
             model=self.llm.model,
             thinking_level=self.llm.thinking_level,
             invalid_reason=None,
             analysis=analysis,
             outputs=outputs,
-            was_revised=was_revised,
+            group_errors=group_errors,
+            was_revised=len(revised_set) > 0,
+            revised_platforms=[p for p in ordered_succeeded if p in revised_set],
             persistent_warning=persistent_warning,
         )
 
@@ -380,7 +489,7 @@ class ContentPipeline:
         analysis: AnalysisResult | None = None,
         prompt_version: str | None = None,
     ) -> RegenerateResponse:
-        """Kullanıcının kısa talimatıyla yalnızca tek bir platformun içeriğini yeniden üretir ve denetler."""
+        """Kullanıcının kısa talimatıyla 7 platformdan yalnızca seçili tek platformu yeniden üretir ve denetler."""
         version = prompt_version or get_default_prompt_version()
         loader = PromptLoader(version=version)
 
@@ -402,6 +511,7 @@ class ContentPipeline:
             tone_description=tone_desc,
             target_audience=self._audience_text(target_audience),
             platform_rules=format_platform_rules_for_prompt([platform]),
+            few_shot_examples=loader.load_few_shot_examples([platform]),
             user_instruction=instruction.strip(),
             current_content_json=json.dumps(current_content, ensure_ascii=False, indent=2)
             if current_content
@@ -425,36 +535,43 @@ class ContentPipeline:
             platforms=[platform],
             loader=loader,
         )
+        audit_by_platform = self._audit_map(audit_result, [platform])
+        problematic = self._find_problematic_platforms(
+            audit_by_platform,
+            [platform],
+            audit_result.is_faithful,
+        )
 
-        was_revised = False
-        if self._audit_has_issues(audit_result, [platform]):
+        revised_set: set[PlatformId] = set()
+        if problematic:
             self._pause()
             revised = self.revise(
                 source_text=source_text,
                 generated=generated,
                 audit_result=audit_result,
-                platforms=[platform],
+                problematic_platforms=[platform],
                 tone=tone,
                 target_audience=target_audience,
                 loader=loader,
             )
             if getattr(revised, platform) is not None:
                 generated = revised
-            was_revised = True
+            revised_set.add(platform)
             self._pause()
-            audit_result = self.audit(
+            followup = self.audit(
                 source_text=source_text,
                 analysis=effective_analysis,
                 generated=generated,
                 platforms=[platform],
                 loader=loader,
             )
+            audit_by_platform = self._audit_map(followup, [platform])
 
         outputs, persistent_warning = self._assemble_platform_payloads(
             generated=generated,
-            audit_result=audit_result,
+            audit_by_platform=audit_by_platform,
             platforms=[platform],
-            was_revised=was_revised,
+            revised_platforms=revised_set,
         )
         if platform not in outputs:
             raise ValueError(f"Model '{platform}' platformu için içerik döndürmedi.")
@@ -465,6 +582,6 @@ class ContentPipeline:
             model=self.llm.model,
             thinking_level=self.llm.thinking_level,
             output=outputs[platform],
-            was_revised=was_revised,
+            was_revised=len(revised_set) > 0,
             persistent_warning=persistent_warning,
         )

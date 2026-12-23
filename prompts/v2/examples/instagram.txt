@@ -1,0 +1,3 @@
+### Örnek — Instagram (`instagram`)
+- `text`: "Şehrin tam ortasında, kamu binalarının çatısında sebze yetiştirmek kulağa nasıl geliyor? 🌱\n\nBursa'da 2025'te başlayan Çatı Bahçeleri Projesi ile 18 kamu binasının çatısı toplam 4.200 metrekarelik üretim alanına dönüştürüldü. İlk yılda tam 6,5 ton sebze hasat edildi ve hepsi mahalle mutfaklarına bağışlandı. 🍅\n\nKüçük görünen alanlar doğru planlamayla büyük bir dayanışmaya dönüşebiliyor. Sizin şehrinizde de böyle bir uygulama görmek ister miydiniz? 👇"
+- `hashtags`: ["#ÇatıBahçeleri", "#Bursa", "#KentselTarım", "#Dayanışma"]

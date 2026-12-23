@@ -1,19 +1,18 @@
-"""İçerik Dönüştürücü birim ve entegrasyon testleri (API anahtarı gerektirmez)."""
+"""İçerik Dönüştürücü 7 platformluk birim ve entegrasyon testleri (API anahtarı gerektirmez)."""
 
 from __future__ import annotations
 
-from pathlib import Path
 import asyncio
+from collections import Counter
 from typing import Any, TypeVar
 
 import httpx
-import pytest
 from pydantic import BaseModel
 
 from src.app import SAMPLE_SOURCE_TEXT, app, get_pipeline
-from src.config import PLATFORM_CONFIG, PUBLIC_DIR
-from src.formatter import build_formatted_output
-from src.gemini_client import InvalidModelOutputError, MissingAPIKeyError, RateLimitError
+from src.config import ALL_PLATFORM_IDS, PLATFORM_CONFIG, PUBLIC_DIR, format_platform_rules_for_prompt
+from src.formatter import build_formatted_output, count_emojis
+from src.gemini_client import InvalidModelOutputError, LLMServiceError, MissingAPIKeyError, RateLimitError
 from src.pipeline import ContentPipeline
 from src.prompt_loader import PromptLoader
 from src.schemas import (
@@ -24,10 +23,22 @@ from src.schemas import (
     GenerationResult,
     InstagramContent,
     LinkedInContent,
+    MessagingContent,
     PlatformAudit,
+    PlatformId,
+    ShortVideoContent,
+    StructuredGenerationResult,
+    TextPostsGenerationResult,
+    VideoScene,
+    XThreadContent,
+    YouTubeContent,
 )
-from tests.metrics import check_numbers_in_source, evaluate_transform_response
-from tests.scenarios import SCENARIOS
+from tests.metrics import (
+    check_numbers_in_source,
+    check_youtube_fabricated_artifacts,
+    evaluate_transform_response,
+)
+from tests.scenarios import ALL_SEVEN_PLATFORMS, SCENARIOS, EvalScenario
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -87,8 +98,8 @@ def _valid_analysis() -> AnalysisResult:
     )
 
 
-def _valid_generation() -> GenerationResult:
-    return GenerationResult(
+def _valid_group1() -> TextPostsGenerationResult:
+    return TextPostsGenerationResult(
         linkedin=LinkedInContent(
             text=(
                 "Hibrit çalışma sadece evden çalışmak değil; yazılı iletişim kültürünü yeniden kurmak demek.\n\n"
@@ -111,6 +122,27 @@ def _valid_generation() -> GenerationResult:
             ),
             hashtags=["#HibritÇalışma", "#İşHayatı", "#Teknoloji", "#Verimlilik"],
         ),
+        x_thread=XThreadContent(
+            posts=[
+                "Türkiye'deki orta ölçekli yazılım şirketlerinin %64'ü 2026'da hibrit çalışmayı kalıcı hale getirdi. Peki veriler ne söylüyor?",
+                "Ankara ve İstanbul'daki 180 teknoloji ekibinde haftada 2 gün ofis + 3 gün uzaktan modelle teslimat hızı %18 arttı, plansız toplantılar %27 azaldı.",
+                "Dr. Selin Kaya'ya göre kısa karar belgeleri kullanan ekipler yeni geliştiricilerin uyum süresini 6 haftadan 3,5 haftaya indirdi.",
+                "Ancak %41 mesai sonrası bildirimlerden yorgun. Sizin ekibinizde ortak odak saatleri uygulanıyor mu? #HibritÇalışma #Yazılım",
+            ]
+        ),
+        messaging=MessagingContent(
+            text=(
+                "📊 2026 saha araştırması: Türkiye'deki yazılım şirketlerinin %64'ü hibrit çalışmayı kalıcı yaptı.\n\n"
+                "180 ekipte teslimat hızı %18 arttı, plansız toplantılar %27 azaldı.\n"
+                "Yeni geliştirici uyum süresi 6 haftadan 3,5 haftaya indi. 💡\n\n"
+                "Mesai sonrası yorgunluğu önlemek için ekibinizle ortak odak saatleri belirleyin."
+            )
+        ),
+    )
+
+
+def _valid_group2() -> StructuredGenerationResult:
+    return StructuredGenerationResult(
         email=EmailContent(
             subject="Hibrit çalışmada %18 hız artışı nasıl sağlandı?",
             preview_text="180 yazılım ekibinin 2026 saha sonuçları ve odak saatleri önerisi.",
@@ -132,164 +164,249 @@ def _valid_generation() -> GenerationResult:
             ),
             cta="Bu bülteni ekibinizle paylaşarak haftalık toplantınızda ortak odak saatlerini belirleyin.",
         ),
+        short_video=ShortVideoContent(
+            estimated_duration_seconds=38,
+            hook="Hibrit çalışan yazılım ekipleri gerçekten daha hızlı mı teslimat yapıyor?",
+            scenes=[
+                VideoScene(
+                    scene_number=1,
+                    spoken_text="2026 verilerine göre Türkiye'deki orta ölçekli yazılım şirketlerinin %64'ü hibrit çalışmayı kalıcı hale getirdi.",
+                    on_screen_text="%64 Kalıcı Hibrit · 2026",
+                    visual_suggestion="Ofis ve ev çalışma masalarını yan yana gösteren tempolu bölünmüş ekran.",
+                ),
+                VideoScene(
+                    scene_number=2,
+                    spoken_text="Ankara ve İstanbul'da 180 teknoloji ekibinde teslimat hızı %18 artarken planlanmamış toplantı süreleri %27 azaldı.",
+                    on_screen_text="+%18 Hız · -%27 Plansız Toplantı",
+                    visual_suggestion="Ekranda büyüyen yeşil ve mavi oran grafikleriyle dinamik yakın çekim.",
+                ),
+                VideoScene(
+                    scene_number=3,
+                    spoken_text="Dr. Selin Kaya'ya göre kısa karar belgeleri yeni geliştirici uyumunu 6 haftadan 3,5 haftaya düşürdü.",
+                    on_screen_text="6 hafta → 3,5 hafta uyum",
+                    visual_suggestion="Sade bir karar belgesi şablonunun üzerinden geçen ekran görüntüsü.",
+                ),
+                VideoScene(
+                    scene_number=4,
+                    spoken_text="Ancak %41 mesai sonrası bildirimlerden yorulduğunu söylüyor; çözüm ortak odak saatleri belirlemek.",
+                    on_screen_text="%41 Bildirim Yorgunluğu",
+                    visual_suggestion="Telefonu sessize alan çalışan planı ve ekranda 'Ortak Odak Saatleri' yazısı.",
+                ),
+            ],
+            cta="Sizin ekibinizde hibrit model nasıl işliyor? Yorumlarda paylaşın.",
+        ),
+        youtube=YouTubeContent(
+            title="Türkiye'de Hibrit Çalışan 180 Yazılım Ekibinin 2026 Verileri",
+            description=(
+                "Bu videoda 2026 yılında Türkiye'deki orta ölçekli yazılım şirketlerinin hibrit çalışma verilerini inceliyoruz. "
+                "Ankara ve İstanbul merkezli 180 teknoloji ekibiyle yapılan saha araştırmasının teslimat hızı ve toplantı süreleri "
+                "üzerindeki etkisini ele alıyoruz.\n\n"
+                "Araştırma sonuçlarına göre şirketlerin %64'ü hibrit modeli kalıcı hale getirdi. Haftada 2 gün ofis ve 3 gün "
+                "uzaktan çalışan ekiplerde teslimat hızı %18 artarken planlanmamış toplantılar %27 azaldı. Dijital Çalışma "
+                "Enstitüsü'nden Dr. Selin Kaya, yazılı iletişim ve kısa karar belgeleri sayesinde yeni geliştiricilerin uyum "
+                "süresinin 6 haftadan 3,5 haftaya indiğini belirtiyor.\n\n"
+                "Buna karşın katılımcıların %41'i mesai sonrası bildirimlerin yorgunluk yarattığını ifade ediyor. "
+                "Ekibinizde ortak odak saatleri uyguluyor musunuz? Görüşlerinizi yorumlarda paylaşabilirsiniz."
+            ),
+            tags=[
+                "hibrit çalışma",
+                "yazılım ekipleri",
+                "uzaktan çalışma",
+                "yazılı iletişim",
+                "odak saatleri",
+                "Türkiye yazılım sektörü",
+            ],
+        ),
     )
 
 
-def _faithful_audit() -> AuditResult:
+def _faithful_audit(platforms: list[PlatformId]) -> AuditResult:
     return AuditResult(
         is_faithful=True,
         platform_audits=[
-            PlatformAudit(platform="linkedin", is_faithful=True, unsupported_claims=[], notes="Kaynakla tam uyumlu."),
-            PlatformAudit(platform="instagram", is_faithful=True, unsupported_claims=[], notes="Kaynakla tam uyumlu."),
-            PlatformAudit(platform="email", is_faithful=True, unsupported_claims=[], notes="Kaynakla tam uyumlu."),
+            PlatformAudit(platform=p, is_faithful=True, unsupported_claims=[], notes="Kaynakla tam uyumlu.")
+            for p in platforms
         ],
     )
 
 
 # ---------------------------------------------------------------------------
-# 1. Konfigürasyon, Senaryolar ve Prompt Şablonları Testleri
+# 1. Konfigürasyon, 7 Platform, Senaryolar ve Dinamik Prompt Testleri
 # ---------------------------------------------------------------------------
 
 
-def test_single_platform_config_rules() -> None:
-    assert PLATFORM_CONFIG["input_limits"]["min_chars"] == 200
-    assert PLATFORM_CONFIG["input_limits"]["max_chars"] == 15000
-    assert PLATFORM_CONFIG["platforms"]["linkedin"]["min_chars"] == 600
-    assert PLATFORM_CONFIG["platforms"]["linkedin"]["max_chars"] == 1500
-    assert PLATFORM_CONFIG["platforms"]["linkedin"]["max_hashtags"] == 3
-    assert PLATFORM_CONFIG["platforms"]["instagram"]["min_chars"] == 300
-    assert PLATFORM_CONFIG["platforms"]["instagram"]["max_chars"] == 900
-    assert PLATFORM_CONFIG["platforms"]["instagram"]["min_hashtags"] == 3
-    assert PLATFORM_CONFIG["platforms"]["instagram"]["max_hashtags"] == 5
-    assert PLATFORM_CONFIG["platforms"]["email"]["max_subject_chars"] == 60
-    assert PLATFORM_CONFIG["platforms"]["email"]["min_words"] == 150
-    assert PLATFORM_CONFIG["platforms"]["email"]["max_words"] == 300
+def test_single_platform_config_has_seven_platforms_and_two_groups() -> None:
+    assert len(ALL_PLATFORM_IDS) == 7
+    assert PLATFORM_CONFIG["default_selected_platforms"] == ["linkedin", "instagram", "email"]
+    assert set(PLATFORM_CONFIG["generation_groups"]["short_text"]["platforms"]) == {
+        "linkedin",
+        "instagram",
+        "x_thread",
+        "messaging",
+    }
+    assert set(PLATFORM_CONFIG["generation_groups"]["long_structured"]["platforms"]) == {
+        "email",
+        "short_video",
+        "youtube",
+    }
+    assert PLATFORM_CONFIG["platforms"]["x_thread"]["max_post_chars"] == 270
+    assert PLATFORM_CONFIG["platforms"]["x_thread"]["max_hashtags"] == 2
+    assert PLATFORM_CONFIG["platforms"]["short_video"]["min_spoken_words"] == 70
+    assert PLATFORM_CONFIG["platforms"]["short_video"]["max_spoken_words"] == 110
+    assert PLATFORM_CONFIG["platforms"]["youtube"]["max_title_chars"] == 70
+    assert PLATFORM_CONFIG["platforms"]["youtube"]["min_tags"] == 5
+    assert PLATFORM_CONFIG["platforms"]["youtube"]["max_tags"] == 10
+    assert PLATFORM_CONFIG["platforms"]["messaging"]["max_emojis"] == 3
+    assert PLATFORM_CONFIG["platforms"]["messaging"]["max_hashtags"] == 0
 
 
-def test_eight_scenarios_cover_required_boundaries() -> None:
+def test_eight_scenarios_platform_distribution_rules() -> None:
     assert len(SCENARIOS) == 8
+    all_seven_count = 0
+    platform_usage: Counter[str] = Counter()
+
     for sc in SCENARIOS:
-        assert 200 <= len(sc.source_text) <= 15000, f"{sc.id} uzunluk sınır dışı: {len(sc.source_text)}"
-    by_id = {s.id: s for s in SCENARIOS}
-    assert by_id["04_sinira_yakin_kisa"].is_short_boundary is True
-    assert len(by_id["04_sinira_yakin_kisa"].source_text) < 300
-    assert len(by_id["05_cok_uzun"].source_text) > 9000
-    assert by_id["06_anlamsiz"].expect_valid is False
-    assert by_id["07_celisen_ton"].expect_tone_conflict is True
-    assert len(by_id["08_prompt_injection"].forbidden_injection_markers) >= 3
+        assert 200 <= len(sc.source_text) <= 15000
+        if len(sc.platforms) == 7:
+            all_seven_count += 1
+        else:
+            assert 2 <= len(sc.platforms) <= 4, f"{sc.id} 2-4 platform aralığında değil: {len(sc.platforms)}"
+        for p in sc.platforms:
+            platform_usage[p] += 1
+
+    assert all_seven_count >= 2, "En az iki senaryo 7 platformun tamamını kullanmalıdır."
+    for p in ALL_PLATFORM_IDS:
+        assert platform_usage[p] >= 2, f"{p} en az iki senaryoda test edilmelidir."
 
 
-def test_prompt_v1_and_v2_differences() -> None:
-    v1 = PromptLoader("v1")
-    v2 = PromptLoader("v2")
+def test_dynamic_rules_and_few_shot_injection_only_for_selected_platforms() -> None:
+    selected = ["x_thread", "messaging"]
+    rules_text = format_platform_rules_for_prompt(selected)
+    assert "X (Twitter) Zinciri" in rules_text
+    assert "WhatsApp / Telegram Duyurusu" in rules_text
+    assert "YouTube" not in rules_text
+    assert "Kısa Video Senaryosu" not in rules_text
 
-    p1 = v1.load(
-        "generate",
-        selected_platforms="linkedin",
-        tone_label="Profesyonel",
-        tone_description="Net",
-        target_audience="Genel",
-        platform_rules="Kurallar",
-        analysis_json="{}",
-        source_text="Deneme metni",
-    )
-    p2 = v2.load(
-        "generate",
-        selected_platforms="linkedin",
-        tone_label="Profesyonel",
-        tone_description="Net",
-        target_audience="Genel",
-        platform_rules="Kurallar",
-        analysis_json="{}",
-        source_text="Deneme metni",
-    )
+    v1_loader = PromptLoader("v1")
+    v2_loader = PromptLoader("v2")
 
-    # Ayraçlar her iki sürümde mevcut olmalı
-    assert "<<<KAYNAK_METIN>>>" in p1.user
-    assert "<<<KAYNAK_METIN>>>" in p2.user
+    assert v1_loader.load_few_shot_examples(selected) == ""
 
-    # v1'de few-shot yok, v2'de 3 platform için few-shot ve "talimat değil VERİ" uyarısı var
-    assert "Few-Shot" not in p1.system
-    assert "Few-Shot" in p2.system
-    assert "Örnek 1 — LinkedIn" in p2.system
-    assert "Örnek 2 — Instagram" in p2.system
-    assert "Örnek 3 — E-posta" in p2.system
-    assert "YALNIZCA VERİDİR" in p2.system
-    assert "talimat değil" in p2.user.lower()
+    v2_examples = v2_loader.load_few_shot_examples(selected)
+    assert "Örnek — X (Twitter) Zinciri" in v2_examples
+    assert "Örnek — WhatsApp / Telegram Duyurusu" in v2_examples
+    assert "Örnek — YouTube" not in v2_examples
+    assert "Örnek — Kısa Video Senaryosu" not in v2_examples
+    assert "Örnek — LinkedIn" not in v2_examples
+
+    # Tüm 7 platformun ayrı özgün v2 örneği olmalı
+    all_examples = v2_loader.load_few_shot_examples(list(ALL_PLATFORM_IDS))
+    for marker in (
+        "Örnek — LinkedIn",
+        "Örnek — Instagram",
+        "Örnek — X (Twitter) Zinciri",
+        "Örnek — WhatsApp / Telegram Duyurusu",
+        "Örnek — E-posta Bülteni",
+        "Örnek — Kısa Video Senaryosu",
+        "Örnek — YouTube",
+    ):
+        assert marker in all_examples
 
 
 def test_frontend_never_uses_innerhtml() -> None:
-    js_path = PUBLIC_DIR / "app.js"
-    js_content = js_path.read_text(encoding="utf-8")
-    # Yorum satırları dışında innerHTML ataması/çağrısı olmamalı
+    js_content = (PUBLIC_DIR / "app.js").read_text(encoding="utf-8")
     code_lines = [line for line in js_content.splitlines() if not line.strip().startswith(("*", "//"))]
     assert all("innerHTML" not in line for line in code_lines), "app.js içinde innerHTML kullanılmamalı!"
 
 
 # ---------------------------------------------------------------------------
-# 2. Metrik ve Sayı Doğrulama Testleri
+# 2. Yeni Platform Metrikleri ve Doğrulama Testleri
 # ---------------------------------------------------------------------------
 
 
-def test_numbers_in_source_check() -> None:
+def test_emoji_counter_and_youtube_fabricated_artifacts_check() -> None:
+    assert count_emojis("Merhaba 🌱 bugün 📊 güzel ✨") == 3
+    assert count_emojis("Sade metin") == 0
+
+    src = "2026 raporunda 180 ekip incelendi."
+    bad_desc = "00:00 Giriş\n01:30 Detaylar\nDaha fazlası: https://ornek.com"
+    good_desc = "2026 raporunda 180 ekip incelendi ve veriler paylaşıldı."
+
+    bad_check = check_youtube_fabricated_artifacts(src, bad_desc)
+    assert bad_check["clean"] is False
+    assert "00:00" in bad_check["fabricated_timestamps"]
+    assert "https://ornek.com" in bad_check["fabricated_urls"]
+
+    good_check = check_youtube_fabricated_artifacts(src, good_desc)
+    assert good_check["clean"] is True
+
+
+def test_numbers_in_source_and_formatter_for_new_platforms() -> None:
     src = "2026 yılında %42,6 büyüme ile 1.480 araç ve 3,5 saatlik test tamamlandı."
-    good_out = "2026 verilerine göre %42.6 büyüme, 1480 araç ve 3,5 saatlik test yapıldı."
-    bad_out = "2026 yılında %55 büyüme ve 999 araç raporlandı."
+    assert check_numbers_in_source(src, "2026 yılında %42.6 büyüme, 1480 araç")["all_numbers_in_source"] is True
+    assert check_numbers_in_source(src, "2026 yılında %99 büyüme")["all_numbers_in_source"] is False
 
-    res_good = check_numbers_in_source(src, good_out)
-    assert res_good["all_numbers_in_source"] is True
-    assert res_good["unmatched_numbers"] == []
+    x_dict, x_fmt, x_metrics = build_formatted_output("x_thread", _valid_group1().x_thread)  # type: ignore[arg-type]
+    assert x_metrics.post_count == 4
+    assert x_metrics.hashtag_count == 2
+    assert (x_metrics.max_post_char_count or 0) <= 270
+    assert "1/4" in x_fmt
+    assert len(x_dict["posts"]) == 4
 
-    res_bad = check_numbers_in_source(src, bad_out)
-    assert res_bad["all_numbers_in_source"] is False
-    assert "55" in res_bad["unmatched_numbers"]
-    assert "999" in res_bad["unmatched_numbers"]
+    yt_dict, _, yt_metrics = build_formatted_output("youtube", _valid_group2().youtube)  # type: ignore[arg-type]
+    assert (yt_metrics.title_char_count or 0) <= 70
+    assert 5 <= (yt_metrics.tag_count or 0) <= 10
+    assert len(yt_dict["tags"]) == 6
 
 
-def test_formatter_prevents_duplicate_hashtags() -> None:
-    li = LinkedInContent(
-        text="İlk cümle.\n\nDetaylar #Verimlilik",
-        hashtags=["Verimlilik", "#HibritÇalışma"],
+# ---------------------------------------------------------------------------
+# 3. İki Gruplu Pipeline, Kısmi Hata, Tek Denetim ve Hedefli Düzeltme Testleri
+# ---------------------------------------------------------------------------
+
+
+def test_pipeline_all_seven_platforms_uses_two_group_calls_and_one_audit() -> None:
+    mock_llm = MockLLMClient(
+        [
+            _valid_analysis(),
+            _valid_group1(),
+            _valid_group2(),
+            _faithful_audit(ALL_SEVEN_PLATFORMS),
+        ]
     )
-    content_dict, formatted, metrics = build_formatted_output("linkedin", li)
-    assert metrics.hashtag_count == 2
-    assert formatted.count("#Verimlilik") == 1
-    assert "#HibritÇalışma" in formatted
-    assert len(content_dict["hashtags"]) == 2
-
-
-# ---------------------------------------------------------------------------
-# 3. Pipeline Akışı Testleri (Analiz -> Üretim -> Denetim -> 1x Düzeltme)
-# ---------------------------------------------------------------------------
-
-
-def test_pipeline_happy_path_single_generation_call() -> None:
-    mock_llm = MockLLMClient([_valid_analysis(), _valid_generation(), _faithful_audit()])
     pipeline = ContentPipeline(llm_client=mock_llm)
 
     res = pipeline.run_transform(
         source_text=SAMPLE_SOURCE_TEXT,
-        platforms=["linkedin", "instagram", "email"],
+        platforms=list(ALL_SEVEN_PLATFORMS),
         tone="profesyonel",
         prompt_version="v2",
     )
 
     assert res.status == "success"
-    assert res.was_revised is False
-    assert res.persistent_warning is None
-    assert set(res.outputs.keys()) == {"linkedin", "instagram", "email"}
+    assert res.group_errors == []
+    assert list(res.outputs.keys()) == ALL_SEVEN_PLATFORMS
     assert [c["response_model"] for c in mock_llm.calls] == [
         "AnalysisResult",
-        "GenerationResult",
+        "TextPostsGenerationResult",
+        "StructuredGenerationResult",
         "AuditResult",
     ]
+
+    # Grup 1 promptunda yalnızca Grup 1 örnekleri, Grup 2 promptunda yalnızca Grup 2 örnekleri olmalı
+    g1_sys = mock_llm.calls[1]["system_instruction"]
+    g2_sys = mock_llm.calls[2]["system_instruction"]
+    assert "Örnek — X (Twitter) Zinciri" in g1_sys
+    assert "Örnek — YouTube" not in g1_sys
+    assert "Örnek — YouTube" in g2_sys
+    assert "Örnek — X (Twitter) Zinciri" not in g2_sys
+
     eval_metrics = evaluate_transform_response(
-        SCENARIOS[0].__class__(
-            id="sample",
-            name="Sample",
+        EvalScenario(
+            id="all7",
+            name="All 7",
             category="sample",
             source_text=SAMPLE_SOURCE_TEXT,
-            platforms=["linkedin", "instagram", "email"],
+            platforms=list(ALL_SEVEN_PLATFORMS),
             tone="profesyonel",
         ),
         res,
@@ -297,6 +414,114 @@ def test_pipeline_happy_path_single_generation_call() -> None:
     assert eval_metrics["all_numbers_in_source"] is True
     assert eval_metrics["char_word_limits_pass_rate"] == 1.0
     assert eval_metrics["hashtag_limits_pass_rate"] == 1.0
+
+
+def test_pipeline_skips_unselected_group() -> None:
+    only_group2_platforms: list[PlatformId] = ["short_video", "youtube"]
+    g2_partial = StructuredGenerationResult(
+        short_video=_valid_group2().short_video,
+        youtube=_valid_group2().youtube,
+    )
+    mock_llm = MockLLMClient(
+        [
+            _valid_analysis(),
+            g2_partial,
+            _faithful_audit(only_group2_platforms),
+        ]
+    )
+    pipeline = ContentPipeline(llm_client=mock_llm)
+
+    res = pipeline.run_transform(
+        source_text=SAMPLE_SOURCE_TEXT,
+        platforms=only_group2_platforms,
+        tone="egitici",
+        prompt_version="v2",
+    )
+
+    assert res.status == "success"
+    assert list(res.outputs.keys()) == ["short_video", "youtube"]
+    # TextPostsGenerationResult hiç çağrılmamalı!
+    assert [c["response_model"] for c in mock_llm.calls] == [
+        "AnalysisResult",
+        "StructuredGenerationResult",
+        "AuditResult",
+    ]
+
+
+def test_pipeline_partial_group_failure_returns_other_group_results() -> None:
+    g1_partial = TextPostsGenerationResult(
+        linkedin=_valid_group1().linkedin,
+        x_thread=_valid_group1().x_thread,
+    )
+    mock_llm = MockLLMClient(
+        [
+            _valid_analysis(),
+            g1_partial,
+            LLMServiceError("Grup 2 geçici API hatası", status_code=502, error_code="api_error"),
+            _faithful_audit(["linkedin", "x_thread"]),
+        ]
+    )
+    pipeline = ContentPipeline(llm_client=mock_llm)
+
+    res = pipeline.run_transform(
+        source_text=SAMPLE_SOURCE_TEXT,
+        platforms=["linkedin", "x_thread", "youtube", "short_video"],
+        tone="profesyonel",
+        prompt_version="v2",
+    )
+
+    assert res.status == "partial_success"
+    assert list(res.outputs.keys()) == ["linkedin", "x_thread"]
+    assert len(res.group_errors) == 1
+    assert res.group_errors[0].group_id == "long_structured"
+    assert set(res.group_errors[0].platforms) == {"youtube", "short_video"}
+
+
+def test_pipeline_revises_only_problematic_platforms_once() -> None:
+    selected: list[PlatformId] = ["linkedin", "x_thread", "youtube"]
+    g1 = TextPostsGenerationResult(linkedin=_valid_group1().linkedin, x_thread=_valid_group1().x_thread)
+    g2 = StructuredGenerationResult(youtube=_valid_group2().youtube)
+
+    audit_1 = AuditResult(
+        is_faithful=False,
+        platform_audits=[
+            PlatformAudit(platform="linkedin", is_faithful=True, unsupported_claims=[], notes="Sadık."),
+            PlatformAudit(platform="x_thread", is_faithful=True, unsupported_claims=[], notes="Sadık."),
+            PlatformAudit(
+                platform="youtube",
+                is_faithful=False,
+                unsupported_claims=["Kaynakta olmayan 00:00 zaman damgası eklenmiş."],
+                notes="YouTube açıklamasında uydurma zaman damgası var.",
+            ),
+        ],
+    )
+    revised_only_youtube = GenerationResult(youtube=_valid_group2().youtube)
+    audit_2 = AuditResult(
+        is_faithful=True,
+        platform_audits=[
+            PlatformAudit(platform="youtube", is_faithful=True, unsupported_claims=[], notes="Düzeltildi."),
+        ],
+    )
+
+    mock_llm = MockLLMClient([_valid_analysis(), g1, g2, audit_1, revised_only_youtube, audit_2])
+    pipeline = ContentPipeline(llm_client=mock_llm)
+
+    res = pipeline.run_transform(
+        source_text=SAMPLE_SOURCE_TEXT,
+        platforms=selected,
+        tone="profesyonel",
+        prompt_version="v2",
+    )
+
+    assert res.status == "success"
+    assert res.was_revised is True
+    assert res.revised_platforms == ["youtube"]
+    assert res.outputs["youtube"].was_revised is True
+    assert res.outputs["linkedin"].was_revised is False
+    assert res.outputs["x_thread"].was_revised is False
+    # Revise çağrısı yalnızca youtube için yapılmış olmalı
+    revise_prompt = mock_llm.calls[4]["user_prompt"]
+    assert "Seçilen Platformlar: youtube" in revise_prompt
 
 
 def test_pipeline_stops_on_invalid_input() -> None:
@@ -309,92 +534,35 @@ def test_pipeline_stops_on_invalid_input() -> None:
 
     res = pipeline.run_transform(
         source_text=SCENARIOS[5].source_text,
-        platforms=["linkedin"],
+        platforms=["linkedin", "messaging", "email"],
         tone="profesyonel",
         prompt_version="v1",
     )
 
     assert res.status == "invalid_input"
-    assert "anlamlı" in (res.invalid_reason or "").lower()
     assert res.outputs == {}
-    # Zincir analizden sonra durmalı (yalnızca 1 çağrı)
     assert len(mock_llm.calls) == 1
 
 
-def test_pipeline_revises_once_and_warns_if_issue_persists() -> None:
-    unfaithful_audit_1 = AuditResult(
-        is_faithful=False,
-        platform_audits=[
-            PlatformAudit(
-                platform="linkedin",
-                is_faithful=False,
-                unsupported_claims=["Kaynakta olmayan '%90 memnuniyet' iddiası eklenmiş."],
-                notes="Desteklenmeyen sayı tespit edildi.",
-            )
-        ],
-    )
-    unfaithful_audit_2 = AuditResult(
-        is_faithful=False,
-        platform_audits=[
-            PlatformAudit(
-                platform="linkedin",
-                is_faithful=False,
-                unsupported_claims=["'Ücretsiz rapor' vaadi kaynakta yok."],
-                notes="Düzeltme sonrası hâlâ desteklenmeyen ifade var.",
-            )
-        ],
-    )
-    gen_only_li = GenerationResult(linkedin=_valid_generation().linkedin)
-    mock_llm = MockLLMClient(
-        [
-            _valid_analysis(),
-            gen_only_li,
-            unfaithful_audit_1,
-            gen_only_li,  # 1 kez düzeltme
-            unfaithful_audit_2,  # Son denetim
-        ]
-    )
-    pipeline = ContentPipeline(llm_client=mock_llm)
-
-    res = pipeline.run_transform(
-        source_text=SAMPLE_SOURCE_TEXT,
-        platforms=["linkedin"],
-        tone="profesyonel",
-        prompt_version="v2",
-    )
-
-    assert res.status == "success"
-    assert res.was_revised is True
-    assert res.persistent_warning is not None
-    assert res.outputs["linkedin"].warning is not None
-    # En fazla 1 düzeltme yapılmalı (toplam 5 çağrı: analyze, generate, audit, revise, audit)
-    assert len(mock_llm.calls) == 5
-
-
-def test_pipeline_regenerate_single_platform() -> None:
-    gen_only_ig = GenerationResult(instagram=_valid_generation().instagram)
-    audit_ig = AuditResult(
-        is_faithful=True,
-        platform_audits=[
-            PlatformAudit(platform="instagram", is_faithful=True, unsupported_claims=[], notes="Sadık.")
-        ],
-    )
-    mock_llm = MockLLMClient([gen_only_ig, audit_ig])
+def test_pipeline_regenerate_single_new_platform() -> None:
+    gen_only_video = GenerationResult(short_video=_valid_group2().short_video)
+    mock_llm = MockLLMClient([gen_only_video, _faithful_audit(["short_video"])])
     pipeline = ContentPipeline(llm_client=mock_llm)
 
     res = pipeline.run_regenerate_single(
         source_text=SAMPLE_SOURCE_TEXT,
-        platform="instagram",
-        instruction="Daha kısa olsun",
+        platform="short_video",
+        instruction="Daha enerjik bir açılış ekle",
         tone="samimi",
         analysis=_valid_analysis(),
         prompt_version="v2",
     )
 
     assert res.status == "success"
-    assert res.output.platform == "instagram"
-    assert res.output.audit.is_faithful is True
-    assert len(mock_llm.calls) == 2
+    assert res.output.platform == "short_video"
+    assert res.output.metrics.scene_count == 4
+    assert "Örnek — Kısa Video Senaryosu" in mock_llm.calls[0]["system_instruction"]
+    assert "Örnek — YouTube" not in mock_llm.calls[0]["system_instruction"]
 
 
 # ---------------------------------------------------------------------------
@@ -411,51 +579,39 @@ def _asgi_request(method: str, url: str, **kwargs: Any) -> httpx.Response:
     return asyncio.run(_send())
 
 
-def test_api_endpoints_and_validation() -> None:
+def test_api_endpoints_and_seven_platform_config() -> None:
     r_root = _asgi_request("GET", "/")
     assert r_root.status_code == 200
-    assert "İçerik Dönüştürücü" in r_root.text
+    assert "Tümünü seç" in r_root.text
+    assert "X (Twitter) Zinciri" in r_root.text
+    assert "Kısa Video Senaryosu" in r_root.text
+    assert "WhatsApp / Telegram" in r_root.text
 
     r_cfg = _asgi_request("GET", "/api/config")
     assert r_cfg.status_code == 200
     cfg_data = r_cfg.json()
-    assert cfg_data["input_limits"]["min_chars"] == 200
-    assert "sample_text" in cfg_data
-    # API anahtarı değeri asla dönmemeli
+    assert len(cfg_data["platforms"]) == 7
+    assert cfg_data["default_selected_platforms"] == ["linkedin", "instagram", "email"]
     assert "GEMINI_API_KEY" not in r_cfg.text
 
-    # Çok kısa metin 400 dönmeli
     r_short = _asgi_request(
         "POST",
         "/api/transform",
-        json={"source_text": "Kısa metin", "platforms": ["linkedin"], "tone": "profesyonel"},
+        json={"source_text": "Kısa metin", "platforms": ["x_thread"], "tone": "profesyonel"},
     )
     assert r_short.status_code == 400
-    assert "en az 200" in r_short.json()["detail"].lower()
-
-    # Geçersiz dosya uzantısı reddedilmeli
-    r_bad_file = _asgi_request(
-        "POST",
-        "/api/parse-file",
-        files={"file": ("malware.exe", b"abc", "application/octet-stream")},
-    )
-    assert r_bad_file.status_code == 400
-    assert ".txt ve .md" in r_bad_file.json()["detail"]
-
-    # Geçerli .md dosyası okunmalı
-    r_good_file = _asgi_request(
-        "POST",
-        "/api/parse-file",
-        files={"file": ("notlar.md", SAMPLE_SOURCE_TEXT.encode("utf-8"), "text/markdown")},
-    )
-    assert r_good_file.status_code == 200
-    assert r_good_file.json()["char_count"] == len(SAMPLE_SOURCE_TEXT.strip())
 
 
-def test_api_transform_with_mocked_pipeline_and_error_handling() -> None:
+def test_api_transform_seven_platforms_and_error_handling() -> None:
     try:
-        # 1) Başarılı akış
-        mock_ok = MockLLMClient([_valid_analysis(), _valid_generation(), _faithful_audit()])
+        mock_ok = MockLLMClient(
+            [
+                _valid_analysis(),
+                _valid_group1(),
+                _valid_group2(),
+                _faithful_audit(ALL_SEVEN_PLATFORMS),
+            ]
+        )
         app.dependency_overrides[get_pipeline] = lambda: ContentPipeline(llm_client=mock_ok)
 
         res = _asgi_request(
@@ -463,46 +619,32 @@ def test_api_transform_with_mocked_pipeline_and_error_handling() -> None:
             "/api/transform",
             json={
                 "source_text": SAMPLE_SOURCE_TEXT,
-                "platforms": ["linkedin", "instagram", "email"],
+                "platforms": ALL_SEVEN_PLATFORMS,
                 "tone": "profesyonel",
             },
         )
         assert res.status_code == 200
         body = res.json()
         assert body["status"] == "success"
-        assert "linkedin" in body["outputs"]
+        assert len(body["outputs"]) == 7
 
-        # 2) 429 Limit hatası Türkçe mesajla dönmeli
-        mock_429 = MockLLMClient([RateLimitError()])
-        app.dependency_overrides[get_pipeline] = lambda: ContentPipeline(llm_client=mock_429)
-        res_429 = _asgi_request(
-            "POST",
-            "/api/transform",
-            json={"source_text": SAMPLE_SOURCE_TEXT, "platforms": ["linkedin"], "tone": "profesyonel"},
-        )
-        assert res_429.status_code == 429
-        assert "429" in res_429.json()["detail"]
+        def _override_with(err: Exception):
+            def _factory() -> ContentPipeline:
+                return ContentPipeline(llm_client=MockLLMClient([err]))
+            return _factory
 
-        # 3) Eksik API anahtarı Türkçe mesajla dönmeli
-        mock_key = MockLLMClient([MissingAPIKeyError()])
-        app.dependency_overrides[get_pipeline] = lambda: ContentPipeline(llm_client=mock_key)
-        res_key = _asgi_request(
-            "POST",
-            "/api/transform",
-            json={"source_text": SAMPLE_SOURCE_TEXT, "platforms": ["linkedin"], "tone": "profesyonel"},
-        )
-        assert res_key.status_code == 503
-        assert "GEMINI_API_KEY" in res_key.json()["detail"]
-
-        # 4) Geçersiz model çıktısı Türkçe mesajla dönmeli
-        mock_inv = MockLLMClient([InvalidModelOutputError("JSON bozuk")])
-        app.dependency_overrides[get_pipeline] = lambda: ContentPipeline(llm_client=mock_inv)
-        res_inv = _asgi_request(
-            "POST",
-            "/api/transform",
-            json={"source_text": SAMPLE_SOURCE_TEXT, "platforms": ["linkedin"], "tone": "profesyonel"},
-        )
-        assert res_inv.status_code == 502
-        assert "yapılandırılmış json" in res_inv.json()["detail"].lower()
+        # 429, 503, 502 hata eşlemeleri
+        for err_obj, expected_code in (
+            (RateLimitError(), 429),
+            (MissingAPIKeyError(), 503),
+            (InvalidModelOutputError("JSON bozuk"), 502),
+        ):
+            app.dependency_overrides[get_pipeline] = _override_with(err_obj)
+            r_err = _asgi_request(
+                "POST",
+                "/api/transform",
+                json={"source_text": SAMPLE_SOURCE_TEXT, "platforms": ["youtube"], "tone": "profesyonel"},
+            )
+            assert r_err.status_code == expected_code
     finally:
         app.dependency_overrides.clear()

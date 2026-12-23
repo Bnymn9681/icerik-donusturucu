@@ -1,18 +1,21 @@
 # İçerik Dönüştürücü
 
-Uzun metinleri **LinkedIn gönderisi**, **Instagram açıklaması** ve **E-posta bülteni** formatlarına tek adımda dönüştüren, ardından üretilen içeriklerin kaynak metne sadık kalıp kalmadığını otomatik olarak denetleyen web uygulaması.
+Uzun metinleri **7 farklı platforma** (**LinkedIn gönderisi**, **Instagram açıklaması**, **X (Twitter) zinciri**, **WhatsApp/Telegram duyurusu**, **E-posta bülteni**, **Kısa video senaryosu** ve **YouTube**) dönüştüren, ardından tüm üretilen içeriklerin kaynak metne sadık kalıp kalmadığını tek çağrıda denetleyen web uygulaması.
 
 ## Özellikler
 
 - **Esnek girdi:** 200–15.000 karakter arası metin yapıştırma veya `.txt` / `.md` dosyası yükleme, tek tıkla **"Örnek metinle dene"** desteği.
-- **Özelleştirme:** Tek veya çoklu platform seçimi, ton seçimi (*Profesyonel*, *Samimi*, *Eğitici*) ve isteğe bağlı hedef kitle alanı.
-- **3 aşamalı Prompt Zinciri:**
+- **7 Platform ve Akıllı Seçim:**
+  - **Metin Gönderileri (Grup 1):** LinkedIn, Instagram, X (Twitter) Zinciri, WhatsApp/Telegram Duyurusu
+  - **Uzun ve Yapılandırılmış İçerikler (Grup 2):** E-posta Bülteni, Kısa Video Senaryosu (Reels/TikTok/Shorts), YouTube
+  - Varsayılan olarak LinkedIn, Instagram ve E-posta seçili gelir; **"Tümünü seç"** düğmesiyle 7 platform tek tıkla seçilebilir.
+- **İki Gruplu Üretim + Kısmi Hata Dayanıklılığı:**
   1. **Analiz:** Ana mesajı, önemli noktaları ve somut olguları (sayı, tarih, isim, iddia) çıkarır; anlamsız veya yetersiz metinlerde `is_valid: false` döndürerek zinciri durdurur.
-  2. **Üretim:** Seçilen tüm platformların içeriğini tek Gemini API çağrısında, tek merkezli platform kurallarına (`src/platform_rules.json`) uygun olarak üretir.
-  3. **Sadakat Denetimi:** Çıktıları kaynakla karşılaştırır, desteklenmeyen iddiaları listeler; sorun varsa üretimi en fazla **1 kez** otomatik düzeltir, sorun sürerse kullanıcıya açık uyarı gösterir.
-- **Platform sekmeleri ve tekil yeniden üretim:** Her sekmede karakter/kelime/hashtag sayaçları, tek tıkla kopyalama, sadakat denetimi sonucu ve *"daha kısa olsun"* gibi kısa talimatlarla yalnızca o platformu yeniden üretme özelliği.
-- **Güvenlik:** `GEMINI_API_KEY` yalnızca sunucu tarafında `.env` dosyasından okunur; tüm model çıktıları ön yüzde yalnızca düz metin (`textContent`) olarak işlenir.
-- **Prompt sürümleri ve değerlendirme:** `prompts/v1` (temel) ve `prompts/v2` (few-shot + veri-talimat güvenlik sınırı) sürümlerini 8 senaryo × 2 çalıştırmayla karşılaştıran, 429 üstel geri çekilmeli ve yarıda kalınca kaldığı yerden devam eden test çalıştırıcısı.
+  2. **Gruplu Üretim:** Seçilen platformlar iki gruba ayrılır; her dolu grup için tek çağrı yapılır, seçim olmayan grup hiç çağrılmaz. Bir grup hata verirse diğer grubun sonuçları yine kullanıcıya gösterilir.
+  3. **Tek Çağrıda Sadakat Denetimi ve Hedefli Düzeltme:** Tüm üretilen çıktılar tek çağrıda kaynak metinle karşılaştırılır. Sorun bulunursa **yalnızca sorunlu platformlar** bir kez yeniden üretilir; sorun sürerse kullanıcıya açık uyarı gösterilir.
+- **Dinamik Prompt Enjeksiyonu:** Her çağrıda prompta yalnızca o çağrıda seçilen platformların kuralları (`src/platform_rules.json`) ve `v2`'de yalnızca seçilen platformların kısa özgün few-shot örnekleri (`prompts/v2/examples/*.txt`) eklenir.
+- **Platforma Özel Arayüz ve Kopyalama:** Mobilde taşmadan sarmalanan sekmeler, X zincirinde her gönderi için ayrı kart ve ayrı kopyalama düğmesi, kısa videoda giriş + sahne sahne (konuşma, ekran yazısı, görsel önerisi) + kapanış görünümü, YouTube başlık/açıklama/etiket görünümü ve tekil platform yeniden üretim.
+- **Güvenlik:** `GEMINI_API_KEY` yalnızca sunucuda `.env` dosyasından okunur; tüm model çıktıları ön yüzde yalnızca düz metin (`textContent`) olarak işlenir.
 
 ## Kurulum
 
@@ -61,8 +64,8 @@ Tarayıcıda `http://127.0.0.1:8000` adresini açın.
 pytest -v
 ```
 
-### 2. v1 & v2 Karşılaştırmalı Değerlendirme Testleri (8 senaryo × 2 çalıştırma)
-`.env` içinde geçerli `GEMINI_API_KEY` tanımlıysa tek komutla tüm v1 ve v2 testlerini çalıştırır, istekler arasında bekler, `429` hatalarında artan sürelerle yeniden dener ve yarıda kalırsa kaldığı yerden devam eder:
+### 2. v1 & v2 Karşılaştırmalı Değerlendirme Testleri (8 senaryo × 2 çalıştırma, 7 platform)
+`.env` içinde geçerli `GEMINI_API_KEY` tanımlıysa tek komutla 8 senaryonun tamamını v1 ve v2'de aynı platform seçimleriyle 2'şer kez çalıştırır, istekler arasında bekler, `429` hatalarında artan sürelerle yeniden dener ve yarıda kalırsa kaldığı yerden devam eder:
 ```bash
 python -m tests.run_eval
 ```
@@ -84,27 +87,28 @@ Sonuçlar `tests/results/raw_runs.jsonl`, `tests/results/summary.json` ve `tests
 ├── README.md                 # Kurulum ve kullanım kılavuzu
 ├── requirements.txt          # Python bağımlılıkları
 ├── prompts/
-│   ├── v1/                   # Temel prompt sürümü (few-shot yok)
-│   ├── v2/                   # Few-shot + veri-talimat güvenlik sınırlı sürüm
+│   ├── v1/                   # Temel 7 platform prompt sürümü (few-shot yok)
+│   ├── v2/                   # Dinamik few-shot + veri-talimat güvenlik sınırlı sürüm
+│   │   └── examples/         # 7 platform için ayrı kısa özgün örnek dosyaları
 │   └── changelog.md          # v1 -> v2 değişiklik günlüğü ve gerekçeleri
 ├── src/
 │   ├── app.py                # FastAPI sunucusu ve API uç noktaları
-│   ├── config.py             # Ortam ayarları ve platform kuralları yükleyicisi
-│   ├── platform_rules.json   # Tek merkezli platform ve ton kuralları konfigürasyonu
-│   ├── schemas.py            # Gemini Structured Output ve API Pydantic modelleri
-│   ├── prompt_loader.py      # v1/v2 şablon okuyucu ve güvenli değişken yerleştirici
+│   ├── config.py             # Ortam ayarları, grup yönlendirme ve platform kuralları yükleyicisi
+│   ├── platform_rules.json   # Tek merkezli 7 platform, 2 grup ve ton kuralları konfigürasyonu
+│   ├── schemas.py            # 7 platformluk Gemini Structured Output ve API Pydantic modelleri
+│   ├── prompt_loader.py      # v1/v2 şablon okuyucu ve seçili platforma özel few-shot enjektörü
 │   ├── gemini_client.py      # google-genai SDK istemcisi, retry ve hata yönetimi
-│   ├── formatter.py          # Çıktı biçimlendirme, hashtag temizleme ve sayaçlar
-│   └── pipeline.py           # Analiz -> Üretim -> Denetim (+1x düzeltme) zinciri
+│   ├── formatter.py          # 7 platform biçimlendirme, emoji/hashtag/kelime/karakter sayaçları
+│   └── pipeline.py           # Analiz -> 2 Gruplu Üretim -> Tek Denetim -> Hedefli 1x Düzeltme
 ├── public/
-│   ├── index.html            # Sade, erişilebilir Türkçe arayüz
-│   ├── styles.css            # Modern ve mobil uyumlu stiller
+│   ├── index.html            # 7 platformlu sade Türkçe arayüz
+│   ├── styles.css            # Modern ve mobil uyumlu stiller (sarmalanan sekmeler)
 │   └── app.js                # Framework'süz istemci (yalnızca textContent)
 ├── tests/
-│   ├── scenarios.py          # 8 standart test senaryosu
-│   ├── metrics.py            # Kodla ölçülen deterministik kalite metrikleri
+│   ├── scenarios.py          # 7 platformu kapsayan 8 standart değerlendirme senaryosu
+│   ├── metrics.py            # 7 platform için kodla ölçülen deterministik kalite metrikleri
 │   ├── run_eval.py           # Devam edebilen (resumable) v1/v2 test çalıştırıcısı
-│   ├── test_app.py           # Pytest birim ve entegrasyon testleri
+│   ├── test_app.py           # Pytest birim ve entegrasyon testleri (14 test)
 │   └── results/              # Ham test çıktıları ve v1-v2 karşılaştırma tablosu
 └── docs/
     ├── kararlar.md           # Belirsiz noktalarda alınan tasarım kararları

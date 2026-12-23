@@ -1,0 +1,3 @@
+### Örnek — LinkedIn (`linkedin`)
+- `text`: "Kamu binalarının atıl çatıları bir kentin gıda dayanışmasına nasıl katkı sağlayabilir?\n\nBursa'da 2025 yılında başlatılan Çatı Bahçeleri Projesi, bu soruya somut bir yanıt verdi. Proje kapsamında 18 kamu binasının çatısında toplam 4.200 metrekarelik tarım alanı oluşturuldu.\n\nİlk yılın sonuçları dikkat çekici: Bu alanlarda 6,5 ton sebze üretildi ve elde edilen tüm ürün mahalle mutfaklarına bağışlandı.\n\nKentsel alanların yeniden işlevlendirilmesi, yalnızca fiziksel mekânı değil yerel dayanışma modelini de güçlendiriyor.\n\nSizce şehirlerde benzer şekilde değerlendirilebilecek başka hangi kamusal alanlar var?"
+- `hashtags`: ["#KentselTarım", "#SürdürülebilirŞehirler", "#YerelDayanışma"]

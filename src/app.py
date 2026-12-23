@@ -1,4 +1,4 @@
-"""İçerik Dönüştürücü FastAPI web uygulaması ve API uç noktaları."""
+"""İçerik Dönüştürücü FastAPI web uygulaması ve 7 platformluk API uç noktaları."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from src.config import (
+    ALL_PLATFORM_IDS,
     PLATFORM_CONFIG,
     PUBLIC_DIR,
     get_default_prompt_version,
@@ -51,8 +52,8 @@ SAMPLE_SOURCE_TEXT = (
 
 app = FastAPI(
     title="İçerik Dönüştürücü",
-    description="Uzun metinleri LinkedIn, Instagram ve E-posta Bülteni içeriklerine dönüştüren ve sadakat denetimi yapan uygulama.",
-    version="1.0.0",
+    description="Uzun metinleri 7 platforma (LinkedIn, Instagram, X zinciri, WhatsApp/Telegram, E-posta, Kısa Video, YouTube) dönüştüren ve sadakat denetimi yapan uygulama.",
+    version="2.0.0",
 )
 
 if PUBLIC_DIR.exists():
@@ -143,6 +144,7 @@ def health_check() -> dict:
         "model": get_gemini_model(),
         "thinking_level": get_thinking_level(),
         "default_prompt_version": get_default_prompt_version(),
+        "platform_count": len(ALL_PLATFORM_IDS),
         "api_key_configured": get_gemini_api_key() is not None,
     }
 
@@ -151,6 +153,8 @@ def health_check() -> dict:
 def get_ui_config() -> dict:
     return {
         "input_limits": PLATFORM_CONFIG["input_limits"],
+        "default_selected_platforms": PLATFORM_CONFIG["default_selected_platforms"],
+        "generation_groups": PLATFORM_CONFIG["generation_groups"],
         "tones": PLATFORM_CONFIG["tones"],
         "platforms": PLATFORM_CONFIG["platforms"],
         "shared_rules": PLATFORM_CONFIG["shared_rules"],
@@ -202,11 +206,11 @@ async def transform_file_content(
     prompt_version: Annotated[str | None, Form()] = None,
     pipeline: ContentPipeline = Depends(get_pipeline),
 ) -> TransformResponse:
-    """Doğrudan .txt/.md dosya yükleyerek dönüştürme yapmak için multipart uç nokta."""
+    """Doğrudan .txt/.md dosya yükleyerek 7 platformdan seçilenlere dönüştürme yapmak için multipart uç nokta."""
     raw_text = await _read_uploaded_text_file(file)
     cleaned_source = _validate_source_length(raw_text)
 
-    valid_platforms = {"linkedin", "instagram", "email"}
+    valid_platforms = set(ALL_PLATFORM_IDS)
     parsed_platforms: list[PlatformId] = []
     for item in platforms.split(","):
         p = item.strip().lower()

@@ -1,0 +1,2 @@
+### Örnek — WhatsApp / Telegram Duyurusu (`messaging`)
+- `text`: "🌱 Bursa'daki Çatı Bahçeleri Projesi ilk yılında 6,5 ton sebze üretti.\n\n2025'te başlatılan proje ile 18 kamu binasının çatısına toplam 4.200 metrekare tarım alanı kuruldu.\n\nHasat edilen tüm sebzeler mahalle mutfaklarına bağışlandı. 🍅\n\nBu haberi yerel dayanışma projelerine ilgi duyan yakınlarınızla paylaşın."

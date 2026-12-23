@@ -1,7 +1,9 @@
 {
-  "generated_at": "2026-12-23T11:28:43.726412+00:00",
+  "eval_suite_schema": "7_platforms_v2",
+  "generated_at": "2026-12-23T11:52:31.418795+00:00",
   "model": "gemini-3.5-flash-lite",
   "thinking_level": "low",
+  "platform_count": 7,
   "api_key_available": false,
   "scenario_count": 8,
   "runs_per_scenario": 2,

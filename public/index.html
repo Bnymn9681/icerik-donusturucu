@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>İçerik Dönüştürücü — Çoklu Platform Editörü</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">İD</div>
+        <div>
+          <h1 class="brand-title">İçerik Dönüştürücü</h1>
+          <p class="brand-subtitle">LinkedIn, Instagram ve E-posta Bülteni için kaynak sadık içerik üretimi</p>
+        </div>
+      </div>
+      <div class="status-pill" id="model-badge" title="Aktif model bilgisi">Hazırlanıyor...</div>
+    </div>
+  </header>
+
+  <main class="container main-layout">
+    <div id="api-key-banner" class="alert alert-warning hidden" role="status">
+      <strong>API anahtarı bulunamadı:</strong> Sunucuda <code>GEMINI_API_KEY</code> tanımlı değil.
+      İçerik üretmek için proje klasöründeki <code>.env</code> dosyasına geçerli anahtarınızı ekleyip sunucuyu yeniden başlatın.
+    </div>
+
+    <div class="workspace-grid">
+      <!-- Sol Panel: Girdi ve Ayarlar -->
+      <section class="card input-card" aria-labelledby="input-heading">
+        <div class="card-header">
+          <h2 id="input-heading">1. Kaynak Metin</h2>
+          <div class="input-actions">
+            <button type="button" id="sample-btn" class="btn btn-ghost btn-sm">Örnek metinle dene</button>
+            <label for="file-input" class="btn btn-outline btn-sm file-label">
+              .txt / .md Yükle
+              <input type="file" id="file-input" accept=".txt,.md,text/plain,text/markdown" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div id="file-chip" class="file-chip hidden">
+          <span id="file-name"></span>
+          <button type="button" id="clear-file-btn" class="chip-close" aria-label="Dosyayı temizle">×</button>
+        </div>
+
+        <div class="field">
+          <label for="source-text" class="sr-only">Kaynak metin</label>
+          <textarea
+            id="source-text"
+            rows="11"
+            placeholder="Dönüştürmek istediğiniz uzun metni buraya yapıştırın veya yukarıdan .txt / .md dosyası yükleyin (200 - 15.000 karakter)..."
+          ></textarea>
+          <div class="textarea-meta">
+            <span id="char-hint" class="muted">En az 200, en fazla 15.000 karakter</span>
+            <span id="char-counter" class="counter">0 / 15.000</span>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <span class="field-label">2. Hedef Platformlar</span>
+          <div class="platform-grid" role="group" aria-label="Hedef platformlar">
+            <label class="platform-option">
+              <input type="checkbox" name="platform" value="linkedin" checked />
+              <span class="platform-card">
+                <strong>LinkedIn</strong>
+                <small>600-1.500 kar. · ≤3 hashtag</small>
+              </span>
+            </label>
+            <label class="platform-option">
+              <input type="checkbox" name="platform" value="instagram" checked />
+              <span class="platform-card">
+                <strong>Instagram</strong>
+                <small>300-900 kar. · 3-5 hashtag</small>
+              </span>
+            </label>
+            <label class="platform-option">
+              <input type="checkbox" name="platform" value="email" checked />
+              <span class="platform-card">
+                <strong>E-posta Bülteni</strong>
+                <small>150-300 kelime · 1 çağrı</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <label for="tone-select" class="field-label">3. Ton</label>
+            <select id="tone-select">
+              <option value="profesyonel">Profesyonel</option>
+              <option value="samimi">Samimi</option>
+              <option value="egitici">Eğitici</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="audience-input" class="field-label">4. Hedef Kitle <span class="muted">(isteğe bağlı)</span></label>
+            <input
+              type="text"
+              id="audience-input"
+              maxlength="200"
+              placeholder="Örn: Yazılım yöneticileri, üniversite öğrencileri"
+            />
+          </div>
+        </div>
+
+        <div id="form-error" class="alert alert-error hidden" role="alert"></div>
+
+        <button type="button" id="transform-btn" class="btn btn-primary btn-block">
+          İçerikleri Dönüştür
+        </button>
+      </section>
+
+      <!-- Sağ Panel: Çıktılar ve Sadakat Denetimi -->
+      <section class="card output-card" aria-labelledby="output-heading">
+        <div class="card-header">
+          <h2 id="output-heading">Üretilen İçerikler</h2>
+          <span id="run-meta" class="muted small hidden"></span>
+        </div>
+
+        <!-- Boş Durum -->
+        <div id="empty-state" class="state-box">
+          <div class="state-icon" aria-hidden="true">✦</div>
+          <h3>Dönüştürmeye hazır</h3>
+          <p>
+            Sol taraftan kaynak metninizi girin, platformları ve tonu seçin. Uygulama üç adımlı zincirle
+            çalışır:
+          </p>
+          <ol class="chain-preview">
+            <li><strong>Analiz:</strong> Ana mesajı, önemli noktaları ve olguları çıkarır.</li>
+            <li><strong>Üretim:</strong> Seçilen tüm platformları kurallara uygun tek çağrıda üretir.</li>
+            <li><strong>Sadakat Denetimi:</strong> Kaynakta olmayan bilgi eklendiyse tespit edip düzeltir.</li>
+          </ol>
+        </div>
+
+        <!-- Yükleniyor Durumu -->
+        <div id="loading-state" class="state-box hidden" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <h3>İçerikler hazırlanıyor...</h3>
+          <p id="loading-step" class="muted">1/3 Kaynak metin analiz ediliyor...</p>
+        </div>
+
+        <!-- Hata / Geçersiz Girdi Durumu -->
+        <div id="error-state" class="state-box state-error hidden" role="alert">
+          <div class="state-icon error-icon" aria-hidden="true">!</div>
+          <h3 id="error-state-title">İşlem tamamlanamadı</h3>
+          <p id="error-state-message"></p>
+        </div>
+
+        <!-- Sonuçlar -->
+        <div id="results-view" class="hidden">
+          <div id="tone-warning" class="alert alert-warning hidden"></div>
+          <div id="persistent-warning" class="alert alert-warning hidden"></div>
+
+          <details class="analysis-box" id="analysis-details">
+            <summary>
+              <span>Analiz Özeti</span>
+              <span id="analysis-counts" class="muted small"></span>
+            </summary>
+            <div class="analysis-body">
+              <p><strong>Ana Mesaj:</strong> <span id="analysis-main-message"></span></p>
+              <div class="analysis-lists">
+                <div>
+                  <strong>Önemli Noktalar</strong>
+                  <ul id="analysis-key-points"></ul>
+                </div>
+                <div>
+                  <strong>Çıkarılan Olgular</strong>
+                  <ul id="analysis-facts"></ul>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div id="platform-tabs" class="tabs" role="tablist" aria-label="Platform sekmeleri"></div>
+
+          <div id="active-tab-panel" class="tab-panel" role="tabpanel">
+            <div class="panel-toolbar">
+              <div id="metric-badges" class="metric-badges"></div>
+              <button type="button" id="copy-btn" class="btn btn-outline btn-sm">Kopyala</button>
+            </div>
+
+            <div id="email-structured" class="email-box hidden">
+              <div class="email-row">
+                <span class="email-label">Konu Satırı</span>
+                <span id="email-subject" class="email-value"></span>
+              </div>
+              <div class="email-row">
+                <span class="email-label">Ön İzleme</span>
+                <span id="email-preview" class="email-value"></span>
+              </div>
+              <div class="email-row email-body-row">
+                <span class="email-label">Gövde</span>
+                <div id="email-body" class="content-pre"></div>
+              </div>
+              <div class="email-row">
+                <span class="email-label">Eylem Çağrısı (CTA)</span>
+                <span id="email-cta" class="email-value"></span>
+              </div>
+            </div>
+
+            <div id="social-structured" class="social-box hidden">
+              <div id="social-text" class="content-pre"></div>
+              <div id="social-hashtags" class="hashtag-list"></div>
+            </div>
+
+            <!-- Sadakat Denetimi Kutusu -->
+            <div id="audit-box" class="audit-box">
+              <div class="audit-header">
+                <span id="audit-badge" class="badge"></span>
+                <span id="audit-revised-tag" class="badge badge-info hidden">1 kez otomatik düzeltildi</span>
+              </div>
+              <p id="audit-notes" class="audit-notes"></p>
+              <p id="audit-warning" class="audit-warning hidden"></p>
+              <div id="audit-claims-wrap" class="hidden">
+                <strong class="small">Kaynakta Desteklenmeyen İfadeler:</strong>
+                <ul id="audit-claims-list"></ul>
+              </div>
+            </div>
+
+            <!-- Tek Platform Yeniden Üretim -->
+            <div class="regen-box">
+              <label for="regen-input" class="field-label">Bu platformu yeniden üret</label>
+              <div class="regen-presets">
+                <button type="button" class="preset-chip" data-preset="Daha kısa ve öz olsun">Daha kısa olsun</button>
+                <button type="button" class="preset-chip" data-preset="İlk cümleyi daha dikkat çekici yap">Açılışı güçlendir</button>
+                <button type="button" class="preset-chip" data-preset="Daha sade ve akıcı bir dille yeniden yaz">Daha sade anlat</button>
+              </div>
+              <div class="regen-row">
+                <input
+                  type="text"
+                  id="regen-input"
+                  maxlength="500"
+                  placeholder="Kısa bir talimat yazın (örn. daha kısa olsun, sonda soru sor)..."
+                />
+                <button type="button" id="regen-btn" class="btn btn-secondary">Yeniden Üret</button>
+              </div>
+              <div id="regen-status" class="small muted hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      İçerik Dönüştürücü · Analiz → Üretim → Sadakat Denetimi · Tüm model çıktıları düz metin olarak işlenir.
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

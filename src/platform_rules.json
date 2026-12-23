@@ -1,0 +1,72 @@
+{
+  "input_limits": {
+    "min_chars": 200,
+    "max_chars": 15000,
+    "allowed_extensions": [".txt", ".md"],
+    "max_file_size_bytes": 524288
+  },
+  "tones": {
+    "profesyonel": {
+      "label": "Profesyonel",
+      "description": "Ölçülü, net, kurumsal güven veren ve gereksiz süslemeden uzak dil."
+    },
+    "samimi": {
+      "label": "Samimi",
+      "description": "Sıcak, doğal, okurla sohbet eder gibi yakın ama saygılı dil."
+    },
+    "egitici": {
+      "label": "Eğitici",
+      "description": "Öğretici, yapılandırılmış, kavramları sadeleştiren ve değer katan dil."
+    }
+  },
+  "shared_rules": {
+    "short_source_rule": "Kaynak metin kısaysa platformun alt karakter veya kelime sınırını tutturmak için kesinlikle yeni bilgi, örnek, istatistik veya iddia uydurma. Yalnızca kaynakta bulunan bilgilerle özlü ve eksiksiz bir çıktı üret.",
+    "faithfulness_rule": "Kaynak metinde açıkça yer almayan hiçbir sayı, tarih, isim, oran, kurum, özellik veya iddia ekleme."
+  },
+  "platforms": {
+    "linkedin": {
+      "id": "linkedin",
+      "label": "LinkedIn Gönderisi",
+      "min_chars": 600,
+      "max_chars": 1500,
+      "min_hashtags": 0,
+      "max_hashtags": 3,
+      "rules": [
+        "Toplam uzunluk (hashtagler dahil) 600 ile 1.500 karakter arasında olmalıdır.",
+        "İlk cümle merak uyandıran, dikkat çeken güçlü bir açılış (hook) olmalıdır.",
+        "Okunabilirlik için kısa paragraflar (1-3 cümle) kullanılmalıdır.",
+        "Gönderi sonunda okuru etkileşime davet eden bir soru veya net bir çağrı bulunmalıdır.",
+        "En fazla 3 adet ilgili hashtag kullanılmalıdır."
+      ]
+    },
+    "instagram": {
+      "id": "instagram",
+      "label": "Instagram Açıklaması",
+      "min_chars": 300,
+      "max_chars": 900,
+      "min_hashtags": 3,
+      "max_hashtags": 5,
+      "rules": [
+        "Toplam uzunluk (hashtagler dahil) 300 ile 900 karakter arasında olmalıdır.",
+        "Samimi, akıcı ve kolay okunan bir dil kullanılmalıdır.",
+        "Anlatımı destekleyen ölçülü miktarda (örneğin 2-5 adet) emoji kullanılmalıdır.",
+        "3 ile 5 arasında ilgili hashtag kullanılmalıdır."
+      ]
+    },
+    "email": {
+      "id": "email",
+      "label": "E-posta Bülteni",
+      "max_subject_chars": 60,
+      "max_preview_chars": 110,
+      "min_words": 150,
+      "max_words": 300,
+      "max_cta_count": 1,
+      "rules": [
+        "Konu satırı en fazla 60 karakter olmalıdır.",
+        "Gelen kutusunda konu satırını tamamlayan kısa bir ön izleme metni (preview text) yer almalıdır.",
+        "E-posta gövdesi 150 ile 300 kelime arasında olmalıdır.",
+        "Metin yalnızca tek bir net eylem çağrısı (CTA) içermelidir."
+      ]
+    }
+  }
+}
